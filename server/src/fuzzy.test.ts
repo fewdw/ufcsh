@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { allowedEdits, fuzzyScore, fuzzyTarget, prefixDistance, splitMatchup } from "./fuzzy.ts";
+import { allowedEdits, fuzzyQuery, fuzzyScore, fuzzyTarget, prefixDistance, splitMatchup } from "./fuzzy.ts";
 import { search } from "./api.ts";
 
 type Results = {
@@ -22,21 +22,29 @@ test("short words must match exactly and long ones may carry more edits", () => 
   assert.equal(allowedEdits(4), 1);
   assert.equal(allowedEdits(7), 2);
   assert.equal(allowedEdits(12), 3);
-  assert.equal(fuzzyScore("jom", fuzzyTarget("Jon Jones")), Infinity);
+  assert.equal(fuzzyScore(fuzzyQuery("jom"), fuzzyTarget("Jon Jones")), Infinity);
 });
 
 test("fuzzy score matches words in any order, each to a different word", () => {
   const target = fuzzyTarget("Alexander Volkanovski", "The Great");
-  assert.equal(fuzzyScore("volkanovski alexander", target), 0);
-  assert.equal(fuzzyScore("vilk", target), 1);
-  assert.equal(fuzzyScore("great", target), 0, "nicknames count");
-  assert.equal(fuzzyScore("volk volk", fuzzyTarget("Alexander Volkov")), Infinity);
-  assert.equal(fuzzyScore("alexandervolk", target), 0, "a name typed without spaces");
+  assert.equal(fuzzyScore(fuzzyQuery("volkanovski alexander"), target), 0);
+  assert.equal(fuzzyScore(fuzzyQuery("vilk"), target), 1);
+  assert.equal(fuzzyScore(fuzzyQuery("great"), target), 0, "nicknames count");
+  assert.equal(fuzzyScore(fuzzyQuery("volk volk"), fuzzyTarget("Alexander Volkov")), Infinity);
+  assert.equal(fuzzyScore(fuzzyQuery("alexandervolk"), target), 0, "a name typed without spaces");
+});
+
+test("a query read once scores every row as a fresh one would", () => {
+  const targets = ["Jon Jones", "Jose Aldo", "Jones Jon", "Alexander Volkov", "UFC 300: Pereira vs. Hill", "", "Jon Jones"].map((name) => fuzzyTarget(name));
+  for (const text of ["jon jnoes", "volk volk", "jonjones", "ufc 300", "aldo jose", ""]) {
+    const query = fuzzyQuery(text);
+    assert.deepEqual(targets.map((target) => fuzzyScore(query, target)), targets.map((target) => fuzzyScore(fuzzyQuery(text), target)), text);
+  }
 });
 
 test("numbers never drift to a neighbouring event", () => {
-  assert.equal(fuzzyScore("ufc 301", fuzzyTarget("UFC 300: Pereira vs. Hill")), Infinity);
-  assert.equal(fuzzyScore("ufc 30", fuzzyTarget("UFC 300: Pereira vs. Hill")), 0);
+  assert.equal(fuzzyScore(fuzzyQuery("ufc 301"), fuzzyTarget("UFC 300: Pereira vs. Hill")), Infinity);
+  assert.equal(fuzzyScore(fuzzyQuery("ufc 30"), fuzzyTarget("UFC 300: Pereira vs. Hill")), 0);
 });
 
 test("matchup queries split into their two corners", () => {
