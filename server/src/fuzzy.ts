@@ -59,38 +59,45 @@ export function fuzzyTarget(...texts: (string | null | undefined)[]): FuzzyTarge
   return { words, compact: normName(texts[0]).replace(/ /g, "") };
 }
 
+/** A query read once for every row it is scored against. Longer words come
+ *  first: they are more distinctive, so they claim their target word first.
+ *  Names share most of their words, so each distance is kept. */
+export type FuzzyQuery = { word: string; distances: Map<string, number> }[];
+
+export function fuzzyQuery(query: string): FuzzyQuery {
+  return normName(query).split(" ").filter(Boolean).sort((a, b) => b.length - a.length)
+    .map((word) => ({ word, distances: new Map() }));
+}
+
 /**
  * Total edits needed for `query` to match `target`, or Infinity when it does
  * not. Query words are matched to distinct target words in any order.
  */
-export function fuzzyScore(query: string, target: FuzzyTarget, memo = new Map<string, number>()): number {
-  const words = normName(query).split(" ").filter(Boolean);
-  if (!words.length || !target.words.length) return Infinity;
+export function fuzzyScore(query: FuzzyQuery, target: FuzzyTarget): number {
+  if (!query.length || !target.words.length) return Infinity;
   const used = new Set<number>();
   let total = 0;
-  // Longer words are more distinctive, so they claim their target word first.
-  for (const word of [...words].sort((a, b) => b.length - a.length)) {
+  for (const { word, distances } of query) {
     let best = Infinity;
     let bestIndex = -1;
-    target.words.forEach((candidate, index) => {
-      if (used.has(index)) return;
-      // Names share most of their words, so one query scans few distinct pairs.
-      const key = `${word} ${candidate}`;
-      let distance = memo.get(key);
-      if (distance === undefined) { distance = wordDistance(word, candidate); memo.set(key, distance); }
+    for (let index = 0; index < target.words.length; index++) {
+      if (used.has(index)) continue;
+      const candidate = target.words[index];
+      let distance = distances.get(candidate);
+      if (distance === undefined) { distance = wordDistance(word, candidate); distances.set(candidate, distance); }
       if (distance < best) { best = distance; bestIndex = index; }
-    });
-    if (bestIndex < 0) return compactScore(words, target);
+    }
+    if (bestIndex < 0) return compactScore(query, target);
     used.add(bestIndex);
     total += best;
   }
-  return Math.min(total, compactScore(words, target));
+  return Math.min(total, compactScore(query, target));
 }
 
 /** "jonjones" typed as one run against the whole name. */
-function compactScore(words: string[], target: FuzzyTarget): number {
-  const joined = words[0];
-  if (words.length !== 1 || joined.length < 7 || !target.compact) return Infinity;
+function compactScore(query: FuzzyQuery, target: FuzzyTarget): number {
+  const joined = query[0].word;
+  if (query.length !== 1 || joined.length < 7 || !target.compact) return Infinity;
   if (target.compact.startsWith(joined)) return 0;
   if (/\d/.test(joined)) return Infinity;
   return prefixDistance(joined, target.compact, allowedEdits(joined.length));

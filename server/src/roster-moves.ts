@@ -53,9 +53,12 @@ const leftReason = (status: AthleteStatus) => `Athlete status changed from Activ
 const offRoster = (status: AthleteStatus | null | undefined): status is "not_fighting" | "retired" => status === "not_fighting" || status === "retired";
 
 function reportedByFighter(): Map<string, RosterHistoryEvent[]> {
-  // Thousands of archived reports: each name is matched once per profile revision.
-  const version = dataRevision("profiles");
-  const key = [version, todayIso(), getMeta("roster_history"), getMeta("roster_moves"), getMeta("ufc_signings")].join("\n");
+  // Thousands of archived reports: each name is matched once until a fighter or
+  // bout changes, or the signings a name is also looked for in. Nothing else is
+  // read, so moving odds and rankings (the profiles revision) rebuild nothing.
+  const moves = getMeta("roster_moves");
+  const version = `${dataRevision("search")}\n${moves}`;
+  const key = [version, todayIso(), getMeta("roster_history"), getMeta("ufc_signings")].join("\n");
   if (reported.key === key) return reported.byFighter;
   if (resolved.version !== version) resolved = { version, ids: new Map() };
   const byName = resolved.ids;

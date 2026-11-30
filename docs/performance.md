@@ -3,6 +3,33 @@
 Measure first, then change what the measurement points at. This page records
 the targets, how to measure against them, and the last measured results.
 
+## Slow reads in production's week (2026-11-29)
+
+Admin listed 50 requests over 300 ms in seven days, nearly all the time spent
+on the answer. Measured on private copies of the dev archive with real query
+workers on dev-pc (Ryzen 2600; production's burst took about 1.7 times as
+long). A write is simulated by moving the profiles revision before each read.
+
+**Not a cold worker.** A worker takes requests only after its 6.5–7 s warm-up.
+Replacing both workers while reading every route one at a time, also on four
+cores, moved no median by more than 8 ms. Reads 60 ms apart can take about
+twice as long as back to back, as the idle CPU slows down, so builds are
+compared at equal spacing.
+
+| What | Cause | Change | Before → after (dev-pc) |
+| --- | --- | --- | --- |
+| Fights (23, avg 432, max 592 ms) | Probably one burst: the seven known addresses are all bouts of the UFC 335 headliners, who have 47 between them. Asked for at once on two new workers, those queue: one bout alone takes ~8 ms, the last of 47 about 340. Listed without the site's `?ranking=`, so probably a script | A finished bout no longer reads its whole card to say it takes no bets (none of 9,013 does) | Burst's last answer 326–354 → 231–303 ms; 201 other bouts 5.4 → 4.6 ms (median) |
+| Fighters (3, ~311 ms) | Every change to odds or rankings (the profiles revision) matched every roster report to a profile again. That reads only fighters, bouts and the stored signings | Matched again only when those change (the search revision and `roster_moves`) | Median after a write 63 → 16 ms back to back, 66 → 31 ms spaced |
+| Search (5, avg 391 ms) | The typed text was normalized and sorted again for every row it was compared with | Read once per search (`fuzzyQuery`) | Median 75 → 48 ms spaced; "Smilla Sundell" back to back 51–57 → 24–26 ms |
+| Event cards (4), news (1) | Cards took 8–15 ms, ~20 after a write; news 1–3 ms. Neither reproduced near 300 ms | Left, not attributed | — |
+| Stats boards (6, avg 354 ms) | The two tried took 93–134 ms first, 59–70 again; reviewed on Oct 25 | Left | — |
+
+Answers to 3,104 addresses (fights, fighters, cards, searches, stats filters)
+are byte-identical, except `total` in `/api/news` when runs are minutes apart:
+its 14-day window moves. Start-up time and memory did not change. Keeping each
+fighter's history between matchups was also tried. The burst's last answer
+overlapped (161–236 ms), and other bouts were no faster, so it was dropped.
+
 ## Matchup data before the tap (2026-11-10)
 
 Opening a bout from the card showed the matchup skeleton for one round trip.
