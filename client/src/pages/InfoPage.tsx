@@ -103,9 +103,7 @@ export default function InfoPage() {
           <Section id="changelog">
             <p><time dateTime="2026-11-29">November 29, 2026</time></p>
             <ul>
-              <li>Matchups can show BestFightOdds&apos; Over/Under round props again.</li>
-              <li>Bouts without their own page no longer have a broken link in a fighter&apos;s bout history.</li>
-              <li>Search does less work, and so do some fighter and past fight pages.</li>
+              <li>While UFCStats can&apos;t be read, cancelled bouts can come off upcoming cards using ufc.com&apos;s live card.</li>
             </ul>
           </Section>
         </div>
