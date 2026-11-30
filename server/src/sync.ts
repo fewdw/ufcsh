@@ -4,6 +4,7 @@ import { startPotentialMatchupSync } from "./potential-matchups.ts";
 import { isFightDay, LIVE_EVENT_INTERVAL, liveDetailDue, fightIsComplete, fightIsUnderway } from "./live-state.ts";
 import { verifiedReplacementAnnouncement, verifiedReplacementIdentity } from "./replacement-announcements.ts";
 import { db, getMeta, metaAgeMs, setMeta, touchMeta } from "./db.ts";
+import { HttpRateLimitError } from "./http.ts";
 import { isTransientUpstream, outageReport, recordSyncError } from "./sync-status.ts";
 export { isTransientUpstream };
 import { daysBetween, firstLastName, log, normName, todayIso } from "./util.ts";
@@ -14,6 +15,7 @@ import {
   scrapeFighterBirthDate,
   scrapeRosterPage,
   swapDetailCorners,
+  UFCSTATS_REFUSED,
   type ScrapedEventDetail,
 } from "./scrape/ufcstats.ts";
 import { scrapeAthleteDirectoryPage, scrapeEventCard, scrapeEventSchedules, scrapeFighterImages, scrapeRankings } from "./scrape/ufccom.ts";
@@ -69,6 +71,7 @@ export async function syncEventsList(): Promise<void> {
   `);
   for (const e of events) upsert.run(e.id, e.name, e.date, e.location);
   touchMeta("events_list_synced_at");
+  setMeta(UFCSTATS_REFUSED, "");
   log(`events list synced (${events.length} events)`);
 }
 
@@ -674,6 +677,7 @@ export async function syncRoster(): Promise<void> {
     }
     total += fighters.length;
   }
+  if (!total) throw new Error("roster scrape returned nothing");
   touchMeta("roster_synced_at");
   setMeta("roster_stale", "0");
   log(`roster synced (${total} fighters)`);
@@ -721,6 +725,7 @@ export async function syncBirthDates(limit: number): Promise<void> {
         await syncFighterBirthDate(fighter.id);
         stored += 1;
       } catch (err) {
+        if (err instanceof HttpRateLimitError) throw err;
         log(`birth date for ${fighter.name} failed:`, String(err));
       }
     }
@@ -956,6 +961,8 @@ export async function repairContradictedFightStats(limit = 20): Promise<void> {
       await syncFightDetail(id);
       repaired += 1;
     } catch (err) {
+      // Refused, the pass read nothing: it must not count as one that succeeded.
+      if (err instanceof HttpRateLimitError) throw err;
       // Genuinely inconsistent at the source: /bugs lists it for a human.
       log(`stats repair ${id} still contradicts the source:`, String(err));
     }
@@ -991,6 +998,7 @@ export async function backfillHistoricalFightDetails(): Promise<void> {
         await syncFightDetail(id);
         completed += 1;
       } catch (err) {
+        if (err instanceof HttpRateLimitError) throw err;
         failed += 1;
         log(`historical fight detail ${id} failed:`, String(err));
       }
@@ -1020,6 +1028,7 @@ async function syncMissingBonuses(limit = 30): Promise<void> {
       try {
         await syncEventDetail(id);
       } catch (err) {
+        if (err instanceof HttpRateLimitError) throw err;
         failed++;
         log(`bonus backfill failed [${id}]:`, String(err));
       }
@@ -2157,7 +2166,12 @@ const NOT_DUE = Symbol("not due");
 function guarded(name: string, fn: () => Promise<unknown>): Promise<void> {
   return fn().then((read) => { if (read !== NOT_DUE) outageReport(name, null, Date.now(), true); }, (err) => {
     if (err instanceof SourceCatchingUp) { outageReport(name, err, Date.now(), true); log(`sync retry later [${name}]:`, err.message); return; }
-    if (!outageReport(name, err)) { log(`sync retry later [${name}]:`, String(err)); return; }
+    if (!outageReport(name, err)) {
+      // While a host refuses us every job that needs it fails at once, some
+      // every few seconds: the day's report covers them.
+      if (!(err instanceof HttpRateLimitError && err.blocked)) log(`sync retry later [${name}]:`, String(err));
+      return;
+    }
     log(`SYNC ERROR [${name}]:`, String(err));
     recordSyncError(name, err);
   });

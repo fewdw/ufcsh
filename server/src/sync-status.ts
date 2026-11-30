@@ -1,5 +1,6 @@
 import { db, getMeta, setMeta } from "./db.ts";
 import { HttpRateLimitError } from "./http.ts";
+import { UFCSTATS_REFUSED } from "./scrape/ufcstats.ts";
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 
@@ -10,12 +11,16 @@ const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
  *  blocked us since 2026-11-17 and nothing depends on it any more (odds and
  *  potential matchups come from any source, measured by what was stored). */
 const meta = (key: string) => () => Number(getMeta(key)) || null;
+const ufcStatsRefused = () => !!getMeta(UFCSTATS_REFUSED);
 /** `down`: the site refuses every request (MMA Decisions since 2026-10-23).
  *  Nothing on our side can fix that, so the row says so instead of turning
- *  late and raising the Admin warning; its fallback rows still can. */
-const SOURCES: { name: string; at: () => number | null; every: number; down?: () => boolean }[] = [
+ *  late and raising the Admin warning; its fallback rows still can.
+ *  `refused`: the same of a source the site depends on. Its row is late from
+ *  the first refusal, however recent its last read, so the Admin warning
+ *  stays up until the site is read again; then by its last read as usual. */
+const SOURCES: { name: string; at: () => number | null; every: number; down?: () => boolean; refused?: () => boolean }[] = [
   { name: "Scheduler pass", at: meta("last_tick_at"), every: 5 * MINUTE },
-  { name: "Events list (UFCStats)", at: meta("events_list_synced_at"), every: 10 * MINUTE },
+  { name: "Events list (UFCStats)", at: meta("events_list_synced_at"), every: 10 * MINUTE, refused: ufcStatsRefused },
   { name: "Card schedules (ufc.com)", at: meta("event_schedules_synced_at"), every: 10 * MINUTE },
   { name: "New signings (ufc.com)", at: meta("ufc_signings_synced_at"), every: 5 * MINUTE },
   { name: "Prediction market (Kalshi)", at: meta("kalshi_odds_read_at"), every: 5 * MINUTE },
@@ -30,7 +35,7 @@ const SOURCES: { name: string; at: () => number | null; every: number; down?: ()
     at: () => (db.prepare("SELECT max(deductions_checked_at) AS at FROM fights").get() as { at: number | null }).at ?? null },
   // Stands in for MMA Decisions' deductions until it has a decision (`point-deductions.ts`).
   { name: "Deductions fallback (Wikipedia)", at: meta("wiki_deductions_read_at"), every: HOUR },
-  { name: "Roster", at: meta("roster_synced_at"), every: DAY },
+  { name: "Roster (UFCStats)", at: meta("roster_synced_at"), every: DAY, refused: ufcStatsRefused },
   { name: "Anti-doping tests", at: meta("antidoping_synced_at"), every: DAY },
   { name: "Athlete photo directory", at: meta("athlete_dir_synced_at"), every: 7 * DAY },
 ];
@@ -95,11 +100,12 @@ export function clearSyncErrors(failure?: Pick<SyncError, "job" | "error">): voi
   setMeta("last_sync_error", latest ? `${new Date(latest.at).toISOString()} ${latest.job}: ${latest.error}` : "");
 }
 
-/** Whether a sync job failed in the last ten minutes, for monitoring. Not
+/** Whether a sync job failed in the last ten minutes, for monitoring, or
+ *  UFCStats refuses us: reported once a day, it is failing all day. Not
  *  `last_sync_error`, which only the six-hourly rankings sync clears, so one
  *  passing failure would read as failing for hours. */
 export function recentSyncError(now = Date.now()): boolean {
-  return savedErrors().some(error => now - error.at < 10 * MINUTE);
+  return ufcStatsRefused() || savedErrors().some(error => now - error.at < 10 * MINUTE);
 }
 
 /** A failure that is the other site's moment, not a fault here: overloaded,
@@ -116,7 +122,7 @@ export function isTransientUpstream(err: unknown): boolean {
 export const OUTAGE_MS = 15 * 60_000;
 /** A failure that goes on is recorded again this often, so Admin still shows it. */
 const REMIND_MS = 6 * HOUR;
-/** A firewall block lasts days and its host is tried at most hourly: once a day per host is news enough. */
+/** A refusal (a firewall block, a browser check) lasts days and its host is tried at most hourly: once a day per host is news enough. */
 const BLOCKED_REMIND_MS = DAY;
 const outages = new Map<string, { since: number; reportedAt: number | null }>();
 
@@ -124,13 +130,13 @@ const outages = new Map<string, { since: number; reportedAt: number | null }>();
  *  `answered`: the job's source responded (success, or a page still filling in). */
 export function outageReport(name: string, err: unknown, now = Date.now(), answered = false): boolean {
   if (answered) { outages.delete(name); return false; }
+  // A refusal fails every job that uses its host: one report a day for the
+  // host, not one per job. A refusal after the host answered again is a new
+  // one. Either is reported at once, whatever status its page came with.
+  const blocked = err instanceof HttpRateLimitError ? err.blocked : null;
   // ufc.com lists a new card's bouts on its event page minutes before its live
   // feed carries them: a lag to wait out, not a fault, unless it lasts.
-  const transient = isTransientUpstream(err) || /database is locked|SQLITE_BUSY|carried no fight card/i.test(String(err));
-  // A firewall block refuses every job that uses its host: one report a day
-  // for the host, not one per job. A block after the host answered again is
-  // a new one, reported at once.
-  const blocked = err instanceof HttpRateLimitError ? err.blocked : null;
+  const transient = !blocked && (isTransientUpstream(err) || /database is locked|SQLITE_BUSY|carried no fight card/i.test(String(err)));
   const key = blocked ? `blocked ${blocked.host} ${blocked.since}` : name;
   const outage = outages.get(key) ?? { since: now, reportedAt: null };
   if (outages.size > 2000) outages.clear();
@@ -165,6 +171,7 @@ export function syncStatus(now = Date.now()) {
       ...SOURCES.map(source => {
         const at = source.at();
         if (source.down?.()) return { name: `${source.name} · site refuses every request`, at, everyMs: source.every, late: false, down: true };
+        if (source.refused?.()) return { name: `${source.name} · site refuses every request`, at, everyMs: source.every, late: true };
         // Three missed refreshes is late; a source never recorded is unknown.
         return { name: source.name, at, everyMs: source.every, late: at != null && now - at > 3 * source.every + MINUTE };
       }),
