@@ -96,7 +96,7 @@ export default function AdminErrors() {
       </section>
 
       <section className="flex flex-col gap-2">
-        <SectionHead title={late.length ? `Data sources · ${late.length} late` : "Data sources"} note="Each source's last successful refresh. Late after missing three refreshes in a row." />
+        <SectionHead title={late.length ? `Data sources · ${late.length} late` : "Data sources"} note="Each source's last successful refresh. Late after missing three refreshes in a row, or while a site we depend on refuses us." />
         <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
           <table className="w-full text-xs">
             <tbody className="divide-y divide-zinc-100">
