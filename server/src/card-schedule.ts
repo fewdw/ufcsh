@@ -1,5 +1,5 @@
 import type { CardSegment, ScrapedEventSchedule, ScrapedSegmentBout } from "./scrape/ufccom.ts";
-import { firstLastName } from "./util.ts";
+import { firstLastName, normName } from "./util.ts";
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -80,6 +80,20 @@ export function sharesBout(
 ): boolean {
   const pairs = new Set(bouts.map((bout) => pairKey(bout.f1, bout.f2)));
   return fights.some((fight) => pairs.has(pairKey(fight.f1_name, fight.f2_name)));
+}
+
+/** Our bouts a whole ufc.com feed no longer lists. A feed bout we can't pair
+ *  that shares any name with one of ours may be that bout, spelled another way
+ *  or with a new opponent, so ours stays. A feed without most of our card is
+ *  no evidence about the rest. */
+export function boutsOffFeed<T extends { f1_name: string; f2_name: string }>(fights: T[], feed: { f1: string; f2: string }[]): T[] {
+  const ours = new Set(fights.map(fight => pairKey(fight.f1_name, fight.f2_name)));
+  const listed = new Set(feed.map(bout => pairKey(bout.f1, bout.f2)));
+  const missing = fights.filter(fight => !listed.has(pairKey(fight.f1_name, fight.f2_name)));
+  if (missing.length * 2 >= fights.length) return [];
+  const words = (f1: string, f2: string) => normName(`${f1} ${f2}`).split(" ").filter(Boolean);
+  const unpaired = new Set(feed.filter(bout => !ours.has(pairKey(bout.f1, bout.f2))).flatMap(bout => words(bout.f1, bout.f2)));
+  return missing.filter(fight => !words(fight.f1_name, fight.f2_name).some(word => unpaired.has(word)));
 }
 
 /**

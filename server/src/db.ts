@@ -830,6 +830,10 @@ db.exec(`CREATE TABLE IF NOT EXISTS dropped_bouts (
   moved        INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (event_id, f1_id, f2_id)
 ) WITHOUT ROWID`);
+// Who dropped it, when not UFCStats: ufc.com's card, while UFCStats can't be read.
+if (!(db.prepare("PRAGMA table_info(dropped_bouts)").all() as { name: string }[]).some((column) => column.name === "source_url")) {
+  db.exec("ALTER TABLE dropped_bouts ADD COLUMN source_url TEXT");
+}
 db.exec("CREATE INDEX IF NOT EXISTS idx_dropped_bouts_f1 ON dropped_bouts(f1_id)");
 db.exec("CREATE INDEX IF NOT EXISTS idx_dropped_bouts_f2 ON dropped_bouts(f2_id)");
 // Whom a fighter replaced, for the bookings a profile lists as fallen through.

@@ -263,14 +263,14 @@ export function cardCancellations(card: Card): Cancellation[] {
   // the card is skipped like an article's.
   // Its division is UFCStats' own booking, not a guess. A bout UFCStats moved
   // to another card and then dropped there is that card's cancellation.
-  const dropped = prepared(`SELECT f1_id, f2_id, f1_name, f2_name, weight_class, dropped_at, fight_id, moved FROM dropped_bouts
+  const dropped = prepared(`SELECT f1_id, f2_id, f1_name, f2_name, weight_class, dropped_at, fight_id, moved, source_url FROM dropped_bouts
     WHERE event_id = ? AND confirmed = 1 ORDER BY dropped_at, f1_id`).all(card.id) as
-    { f1_id: string; f2_id: string; f1_name: string; f2_name: string; weight_class: string; dropped_at: number; fight_id: string; moved: number }[];
+    { f1_id: string; f2_id: string; f1_name: string; f2_name: string; weight_class: string; dropped_at: number; fight_id: string; moved: number; source_url: string | null }[];
   for (const row of dropped) {
     const f1 = { id: row.f1_id, name: row.f1_name };
     const f2 = { id: row.f2_id, name: row.f2_name };
     const entry = { key: `${card.id}:dropped:${row.f1_id}:${row.f2_id}`, f1, f2, division: row.weight_class || checked("", f1, f2), reason: null,
-      source_url: `${UFCSTATS_EVENT}${card.id}`, dropped_on: new Date(row.dropped_at).toISOString().slice(0, 10), fight_id: row.fight_id, moved: !!row.moved };
+      source_url: row.source_url ?? `${UFCSTATS_EVENT}${card.id}`, dropped_on: new Date(row.dropped_at).toISOString().slice(0, 10), fight_id: row.fight_id, moved: !!row.moved };
     // The same bout on a card within a day is this card filed again, not a move.
     const elsewhere = boutElsewhere(entry, card.id);
     if (elsewhere && dayDiff(elsewhere.date, card.date) <= 1) continue;

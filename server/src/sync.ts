@@ -19,7 +19,7 @@ import {
   type ScrapedEventDetail,
 } from "./scrape/ufcstats.ts";
 import { scrapeAthleteDirectoryPage, scrapeEventCard, scrapeEventSchedules, scrapeFighterImages, scrapeRankings } from "./scrape/ufccom.ts";
-import { assignPerBout, assignPositions, assignRounds, assignSegments, cardOrder, CARD_REFRESH_INTERVAL as CARD_INTERVAL, matchEventSchedule, sharesBout, upcomingSegmentTargets } from "./card-schedule.ts";
+import { assignPerBout, assignPositions, assignRounds, assignSegments, boutsOffFeed, cardOrder, CARD_REFRESH_INTERVAL as CARD_INTERVAL, matchEventSchedule, sharesBout, upcomingSegmentTargets } from "./card-schedule.ts";
 import {
   alignScrapedOdds,
   BoardMarkupError,
@@ -99,6 +99,25 @@ export const DROP_CONFIRM_MS = 5 * 60_000;
 const SUSPECT_PAGE_MS = 6 * 60 * 60_000;
 const suspectPages = new Map<string, { shape: string; since: number }>();
 
+type Booked = { id: string; f1_id: string; f2_id: string; f1_name: string; f2_name: string; weight_class: string;
+  f1_outcome: string | null; f2_outcome: string | null; detail_json: string | null };
+
+/** Stored in one order, so the same pairing is one row whichever corner each had. */
+function storeDrop(eventId: string, row: Booked, { confirmed = false, moved = false, at = Date.now(), source = null as string | null } = {}): void {
+  if (row.f1_outcome != null || row.f2_outcome != null || !row.f1_id || !row.f2_id || row.f1_id === row.f2_id) return;
+  const [a, b] = row.f1_id < row.f2_id ? [[row.f1_id, row.f1_name], [row.f2_id, row.f2_name]] : [[row.f2_id, row.f2_name], [row.f1_id, row.f1_name]];
+  db.prepare(`INSERT INTO dropped_bouts (event_id, f1_id, f2_id, fight_id, weight_class, f1_name, f2_name, dropped_at, confirmed, moved, source_url)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (event_id, f1_id, f2_id) DO UPDATE SET
+      confirmed = max(confirmed, excluded.confirmed), moved = max(moved, excluded.moved), fight_id = excluded.fight_id`)
+    .run(eventId, a[0], b[0], row.id, row.weight_class ?? "", a[1], b[1], at, confirmed ? 1 : 0, moved ? 1 : 0, source);
+}
+
+function deleteBout(id: string): void {
+  db.prepare("DELETE FROM fights WHERE id = ?").run(id);
+  db.prepare("DELETE FROM odds WHERE fight_id = ?").run(id);
+  db.prepare("DELETE FROM method_odds WHERE fight_id = ?").run(id);
+}
+
 export function storeEventDetail(detail: ScrapedEventDetail): void {
   if (!detail.date || !detail.name) throw new Error("Incomplete event page; keeping the last good card");
   if (!detail.fights.length) {
@@ -146,8 +165,6 @@ export function storeEventDetail(detail: ScrapedEventDetail): void {
     const samePairing = (a: { f1_id: string; f1_name: string; f2_id: string; f2_name: string }, f: ScrapedEventDetail["fights"][number]) =>
       (samePerson(a.f1_id, a.f1_name, f.f1) && samePerson(a.f2_id, a.f2_name, f.f2))
       || (samePerson(a.f1_id, a.f1_name, f.f2) && samePerson(a.f2_id, a.f2_name, f.f1));
-    type Booked = { id: string; f1_id: string; f2_id: string; f1_name: string; f2_name: string; weight_class: string;
-      f1_outcome: string | null; f2_outcome: string | null; detail_json: string | null };
     // A bout decided or being fought is never dropped by a page that leaves it
     // out (or lists it again under a new id with no result yet): a partial
     // read, so it stays, with its result, stats and prices, unless one of its
@@ -170,19 +187,10 @@ export function storeEventDetail(detail: ScrapedEventDetail): void {
       if (holdRemovals) log(`card ${detail.id}: page missing ${lost.length} of ${existing.length} pairings; keeping them until it stands for ${SUSPECT_PAGE_MS / 3_600_000} h`);
     } else suspectPages.delete(detail.id);
 
-    const insertDrop = db.prepare(`INSERT INTO dropped_bouts (event_id, f1_id, f2_id, fight_id, weight_class, f1_name, f2_name, dropped_at, confirmed, moved)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (event_id, f1_id, f2_id) DO UPDATE SET
-        confirmed = max(confirmed, excluded.confirmed), moved = max(moved, excluded.moved), fight_id = excluded.fight_id`);
-    /** Stored in one order, so the same pairing is one row whichever corner each had. */
-    const storeDrop = (eventId: string, row: Booked, { confirmed = false, moved = false } = {}) => {
-      if (row.f1_outcome != null || row.f2_outcome != null || !row.f1_id || !row.f2_id || row.f1_id === row.f2_id) return;
-      const [a, b] = row.f1_id < row.f2_id ? [[row.f1_id, row.f1_name], [row.f2_id, row.f2_name]] : [[row.f2_id, row.f2_name], [row.f1_id, row.f1_name]];
-      insertDrop.run(eventId, a[0], b[0], row.id, row.weight_class ?? "", a[1], b[1], now, confirmed ? 1 : 0, moved ? 1 : 0);
-    };
     // A different fighter of the same name in the same corner reads as no
     // change here (and on display): rare, and safer than a false cancellation.
     const recordDrop = (row: Booked) => {
-      if (!wasComplete && !detail.fights.some(f => samePairing(row, f))) storeDrop(detail.id, row);
+      if (!wasComplete && !detail.fights.some(f => samePairing(row, f))) storeDrop(detail.id, row, { at: now });
     };
     /** Which way a stored booking's corners lie on a listed bout, by the same
      *  id-or-name rule: as they were, turned round, or another pairing. */
@@ -209,9 +217,7 @@ export function storeEventDetail(detail: ScrapedEventDetail): void {
       // Re-created under a new id: a move recorded for the old id follows it.
       if (relisted) db.prepare("UPDATE dropped_bouts SET fight_id = ? WHERE fight_id = ? AND moved = 1").run(relisted.id, row.id);
       else recordDrop(row);
-      db.prepare("DELETE FROM fights WHERE id = ?").run(row.id);
-      db.prepare("DELETE FROM odds WHERE fight_id = ?").run(row.id);
-      db.prepare("DELETE FROM method_odds WHERE fight_id = ?").run(row.id);
+      deleteBout(row.id);
     }
 
     const upsert = db.prepare(`
@@ -258,7 +264,7 @@ export function storeEventDetail(detail: ScrapedEventDetail): void {
         // when this is the same pairing; cancelled, when a corner changed.
         // Its place, length and referee were that card's.
         const refiled = Math.abs(daysBetween(moved.date, detail.date)) <= 1;
-        if (!refiled && !moved.complete) storeDrop(moved.event_id, moved, { confirmed: true, moved: way !== "other" });
+        if (!refiled && !moved.complete) storeDrop(moved.event_id, moved, { confirmed: true, moved: way !== "other", at: now });
         if (refiled && way === "other") recordDrop(moved);
         if (!refiled) db.prepare("UPDATE fights SET segment = NULL, card_pos = NULL, scheduled_rounds = NULL, referee_assigned = NULL WHERE id = ?").run(f.id);
       } else if (old && way === "other") {
@@ -451,7 +457,41 @@ export async function syncScheduleArchive(): Promise<void> {
   log(`schedule archive: ${timed} cards timed from pages ${start}-${page}, ${remaining.c - timed} still without one`);
 }
 
-export async function syncEventSegments(eventId: string): Promise<void> {
+/** A coming card is normally read from UFCStats every ten minutes. Unread for
+ *  this long (it refuses us, or is down), its cancellations come from
+ *  ufc.com's feed, until UFCStats answers: a bout it still lists comes back. */
+const CARD_UNREAD_MS = 6 * HOUR;
+/** When each bout was first missing from its card's feed, by fight id. */
+const offFeed = new Map<string, number>();
+
+function dropBoutsOffFeed(eventId: string, slug: string, feed: { f1: string; f2: string }[] | null, now: number): void {
+  const event = db.prepare("SELECT date, complete, detail_fetched_at FROM events WHERE id = ?").get(eventId) as
+    { date: string; complete: number; detail_fetched_at: number | null };
+  const fights = db.prepare(`SELECT id, f1_id, f2_id, f1_name, f2_name, weight_class, f1_outcome, f2_outcome, detail_json, verdict_live_json
+    FROM fights WHERE event_id = ?`).all(eventId) as (Booked & { verdict_live_json: string | null })[];
+  const unread = !event.complete && event.date >= todayIso() && event.detail_fetched_at != null && now - event.detail_fetched_at >= CARD_UNREAD_MS;
+  const missing = new Set(feed && unread ? boutsOffFeed(fights, feed)
+    .filter(row => row.f1_outcome == null && row.f2_outcome == null && !fightIsUnderway(row)) : []);
+  for (const row of fights) {
+    if (!missing.has(row)) { offFeed.delete(row.id); continue; }
+    const since = offFeed.get(row.id);
+    if (since == null) { offFeed.set(row.id, now); continue; }
+    if (now - since < DROP_CONFIRM_MS) continue;
+    db.exec("SAVEPOINT off_feed");
+    try {
+      storeDrop(eventId, row, { confirmed: true, at: since, source: `https://www.ufc.com/event/${slug}` });
+      deleteBout(row.id);
+      db.exec("RELEASE off_feed");
+    } catch (err) {
+      db.exec("ROLLBACK TO off_feed; RELEASE off_feed");
+      throw err;
+    }
+    offFeed.delete(row.id);
+    log(`card ${eventId}: ${row.f1_name} vs. ${row.f2_name} is off ufc.com's card, and UFCStats can't be read; removed`);
+  }
+}
+
+export async function syncEventSegments(eventId: string, now = Date.now()): Promise<void> {
   const event = db.prepare("SELECT ufc_slug, location FROM events WHERE id = ?").get(eventId) as { ufc_slug: string | null; location: string } | undefined;
   if (!event?.ufc_slug) return;
   const card = await scrapeEventCard(event.ufc_slug);
@@ -529,6 +569,7 @@ export async function syncEventSegments(eventId: string): Promise<void> {
   db.prepare(`UPDATE events SET segments_fetched_at = ?,
     venue_checked_at = CASE WHEN ? THEN venue_checked_at ELSE ? END WHERE id = ?`)
     .run(Date.now(), card.feedError ? 1 : 0, Date.now(), eventId);
+  dropBoutsOffFeed(eventId, event.ufc_slug, card.feedWhole && !foreign ? card.feedSegments : null, now);
   log(`card segments synced for ${event.ufc_slug} (${segments.size}/${fights.length} bouts placed, ${booked} with booked rounds${card.info?.venue ? `, ${card.info.venue}` : ""})`);
 }
 
