@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { db, getMeta, setMeta } from "./db.ts";
+import { dataRevision, db, getMeta, setMeta } from "./db.ts";
 import { resolvePublicApi } from "./api.ts";
 import { fighterRosterEvents, sameSigning, storedRosterMoves, syncUfcSignings, syncUfcStatuses, ufcDepartures, ufcSignings } from "./roster-moves.ts";
 import type { NewAthlete, NewestAthlete } from "./scrape/ufccom.ts";
@@ -264,5 +264,58 @@ test("off-roster fighters with no recent bout are still read weekly, and namesak
     }
   } finally {
     db.exec("DELETE FROM ufc_status; INSERT INTO ufc_status SELECT * FROM saved_ufc_status; DROP TABLE saved_ufc_status");
+  }
+});
+
+test("a report is matched again when a fighter, a bout or the signings change, not when odds do", () => {
+  const fighter = "face0000000000a1", opponent = "face0000000000a2", event = "face0000000000a3", fight = "face0000000000a4";
+  const saved = Object.fromEntries(["roster_history", "roster_moves"].map(key => [key, getMeta(key)]));
+  const addFighter = (id: string, name: string, signee = 0) =>
+    db.prepare("INSERT INTO fighters (id, name, norm_name, signee) VALUES (?, ?, ?, ?)").run(id, name, name.toLowerCase(), signee);
+  const reports = () => fighterRosterEvents(fighter).map(row => row.name);
+  const cleanUp = () => {
+    db.prepare("DELETE FROM fights WHERE id = ?").run(fight);
+    db.prepare("DELETE FROM events WHERE id = ?").run(event);
+    db.prepare("DELETE FROM fighters WHERE id IN (?, ?)").run(fighter, opponent);
+  };
+  try {
+    const moves = storedRosterMoves();
+    setMeta("roster_moves", JSON.stringify({ ...moves,
+      cut: [...moves.cut, { name: "Qwxz Rostertest", date: "2026-01-05", division: null, reason: "Released", record: null }] }));
+    assert.deepEqual(reports(), []);
+
+    // A directory entry without a bout is nobody's profile; a booking makes it one.
+    addFighter(fighter, "Qwxz Rostertest");
+    assert.deepEqual(reports(), []);
+    db.prepare("INSERT INTO events (id, name, date, complete) VALUES (?, 'UFC Test', '2099-01-01', 0)").run(event);
+    db.prepare("INSERT INTO fights (id, event_id, f1_id, f2_id, f1_name, f2_name) VALUES (?, ?, ?, 'x', 'Qwxz Rostertest', 'X')")
+      .run(fight, event, fighter);
+    assert.deepEqual(reports(), ["Qwxz Rostertest"]);
+
+    // Odds move the profiles revision alone: the match stands.
+    const before = { search: dataRevision("search"), profiles: dataRevision("profiles") };
+    db.prepare("INSERT INTO odds (fight_id, f1_close, f2_close) VALUES (?, '-150', '+130')").run(fight);
+    db.prepare("DELETE FROM odds WHERE fight_id = ?").run(fight);
+    assert.notEqual(dataRevision("profiles"), before.profiles);
+    assert.equal(dataRevision("search"), before.search);
+    assert.deepEqual(reports(), ["Qwxz Rostertest"]);
+
+    // A namesake makes the name ambiguous: it belongs to neither.
+    addFighter(opponent, "Qwxz Rostertest", 1);
+    db.prepare("UPDATE fights SET f2_id = ? WHERE id = ?").run(opponent, fight);
+    db.prepare("UPDATE fighters SET signee = 0 WHERE id = ?").run(opponent);
+    assert.deepEqual(reports(), []);
+    db.prepare("DELETE FROM fighters WHERE id = ?").run(opponent);
+    assert.deepEqual(reports(), ["Qwxz Rostertest"]);
+
+    // The stored signings are outside every revision, so they are watched themselves.
+    setMeta("roster_moves", JSON.stringify(moves));
+    assert.deepEqual(reports(), []);
+  } finally {
+    cleanUp();
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === null) db.prepare("DELETE FROM meta WHERE key = ?").run(key);
+      else setMeta(key, value!);
+    }
   }
 });

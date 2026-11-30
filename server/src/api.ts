@@ -61,7 +61,7 @@ import { RATE_LIMITED, allowAgents, createMcpHandler, rpcError } from "./mcp.ts"
 import { createMcpServer } from "./mcp-tools.ts";
 import { BackgroundRefresh } from "./background-refresh.ts";
 import { VersionCache } from "./version-cache.ts";
-import { fuzzyScore, fuzzyTarget, splitMatchup, type FuzzyTarget } from "./fuzzy.ts";
+import { fuzzyQuery, fuzzyScore, fuzzyTarget, splitMatchup, type FuzzyTarget } from "./fuzzy.ts";
 import { WEIGHT_LIMITS, type RankingType } from "./scrape/ufccom.ts";
 import { getStats } from "./stats.ts";
 import { titleNarratives } from "./titles.ts";
@@ -1122,7 +1122,8 @@ async function getFight(id: string, rankingType: RankingType): Promise<unknown |
     potential: !!potential,
     prediction_available: !potential && (fightIsComplete(f) || predictionContext(f.id)?.eventOpen !== false),
     // Its prices are offered for betting only while the server would take the bet.
-    bets_open: betOpen(f.id),
+    // A finished bout never takes one, so its whole card isn't read to say so.
+    bets_open: !fightIsComplete(f) && betOpen(f.id),
     live: !potential && isFightDay(f.event_date),
     in_progress: !potential && fightInProgress(f),
     up_next: !potential && fightUpNext(f),
@@ -1605,10 +1606,10 @@ function fuzzyMatches<T extends { id: string; target: FuzzyTarget }>(
 ): { row: T; score: number }[] {
   if (exactCount >= SEARCH_LIMIT) return [];
   const matches: { row: T; score: number }[] = [];
-  const memo = new Map<string, number>();
+  const words = fuzzyQuery(query);
   for (const row of rows) {
     if (exclude.has(row.id)) continue;
-    const score = fuzzyScore(query, row.target, memo);
+    const score = fuzzyScore(words, row.target);
     if (score === Infinity || (exactCount && score > 0)) continue;
     matches.push({ row, score });
   }

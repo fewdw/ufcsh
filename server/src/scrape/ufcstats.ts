@@ -1,17 +1,31 @@
 import * as cheerio from "cheerio";
 import type { Cheerio, CheerioAPI } from "cheerio";
 import type { AnyNode } from "domhandler";
-import { fetchHtml } from "../http.ts";
+import { getMeta, setMeta } from "../db.ts";
+import { fetchHtml, HttpRateLimitError } from "../http.ts";
 import { cleanText, idFromUrl, normName, toIsoDate } from "../util.ts";
 
 const BASE = "http://ufcstats.com";
+
+/** When UFCStats began refusing this server, kept across restarts for Admin
+ *  (`sync-status.ts`). Only a good read of the events list, due every ten
+ *  minutes, clears it (`syncEventsList`): any page at all could be one more
+ *  check we don't recognise. */
+export const UFCSTATS_REFUSED = "ufcstats_refused_at";
+
+function fetchPage(path: string, options?: { timeoutMs?: number; retries?: number }): Promise<string> {
+  return fetchHtml(`${BASE}${path}`, options).catch((err) => {
+    if (err instanceof HttpRateLimitError && err.blocked && !getMeta(UFCSTATS_REFUSED)) setMeta(UFCSTATS_REFUSED, String(err.blocked.since));
+    throw err;
+  });
+}
 
 export type ScrapedEvent = { id: string; name: string; date: string; location: string };
 
 export async function scrapeEventsList(): Promise<ScrapedEvent[]> {
   const byId = new Map<string, ScrapedEvent>();
   for (const kind of ["upcoming", "completed"]) {
-    const html = await fetchHtml(`${BASE}/statistics/events/${kind}?page=all`);
+    const html = await fetchPage(`/statistics/events/${kind}?page=all`);
     const $ = cheerio.load(html);
     $("tr").each((_, tr) => {
       const link = $(tr).find("a[href*='event-details']").first();
@@ -69,7 +83,7 @@ export type ScrapedEventDetail = {
 };
 
 export async function scrapeEventDetail(eventId: string, options?: { timeoutMs?: number; retries?: number }): Promise<ScrapedEventDetail> {
-  const html = await fetchHtml(`${BASE}/event-details/${eventId}`, options);
+  const html = await fetchPage(`/event-details/${eventId}`, options);
   const $ = cheerio.load(html);
 
   let date = "";
@@ -176,7 +190,7 @@ export type ScrapedFighter = {
 };
 
 export async function scrapeRosterPage(char: string): Promise<ScrapedFighter[]> {
-  const html = await fetchHtml(`${BASE}/statistics/fighters?char=${char}&page=all`);
+  const html = await fetchPage(`/statistics/fighters?char=${char}&page=all`);
   const $ = cheerio.load(html);
   const fighters: ScrapedFighter[] = [];
   $("table tbody tr").each((_, tr) => {
@@ -209,8 +223,10 @@ export async function scrapeRosterPage(char: string): Promise<ScrapedFighter[]> 
 
 /** Birth dates live only on the individual UFCStats fighter page, not its roster feed. */
 export async function scrapeFighterBirthDate(id: string): Promise<string> {
-  const html = await fetchHtml(`${BASE}/fighter-details/${encodeURIComponent(id)}`);
+  const html = await fetchPage(`/fighter-details/${encodeURIComponent(id)}`);
   const $ = cheerio.load(html);
+  // Every fighter page has the line, "DOB: --" when unknown.
+  if (!/DOB:/i.test($.root().text())) throw new Error("Incomplete fighter page; keeping the last good birth date");
   let birthDate = "";
   $("li.b-list__box-list-item").each((_, item) => {
     const text = cleanText($(item).text());
@@ -354,7 +370,7 @@ function pageOrderIsSwapped($: CheerioAPI, order: FightOrder | undefined): boole
 }
 
 export async function scrapeFightDetail(fightId: string, order?: FightOrder, options?: { timeoutMs?: number; retries?: number }): Promise<FightDetail> {
-  const html = await fetchHtml(`${BASE}/fight-details/${fightId}`, options);
+  const html = await fetchPage(`/fight-details/${fightId}`, options);
   const $ = cheerio.load(html);
   const swap = pageOrderIsSwapped($, order);
 
