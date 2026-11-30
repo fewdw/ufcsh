@@ -101,10 +101,11 @@ export default function InfoPage() {
           </Section>
 
           <Section id="changelog">
-            <p><time dateTime="2026-11-24">November 24, 2026</time></p>
+            <p><time dateTime="2026-11-29">November 29, 2026</time></p>
             <ul>
-              <li>Community scorecards now mark the round a referee took a point and say who lost it and why.</li>
-              <li>Fan scores no longer lose a point twice when Verdict MMA has already taken it off.</li>
+              <li>Matchups can show BestFightOdds&apos; Over/Under round props again.</li>
+              <li>Bouts without their own page no longer have a broken link in a fighter&apos;s bout history.</li>
+              <li>Search does less work, and so do some fighter and past fight pages.</li>
             </ul>
           </Section>
         </div>
