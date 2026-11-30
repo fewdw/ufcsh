@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { db } from "./db.ts";
 import { resolvePublicApi } from "./api.ts";
-import { syncEventSegments } from "./sync.ts";
+import { cancelledBoutsOf } from "./cancelled-bouts.ts";
+import { storeEventDetail, syncEventSegments } from "./sync.ts";
 
 // Announced broadcast times do not establish which bouts occupy each window.
 test("a card with unknown sections keeps broadcast times but has no bout estimates", async () => {
@@ -138,4 +139,76 @@ for (const fixture of [
   await syncEventSegments(id);
   assert.equal(db.prepare("SELECT segment FROM fights WHERE event_id = ?").get(id)?.segment, fixture.segment);
   assert.equal(db.prepare("SELECT ufc_slug FROM events WHERE id = ?").get(id)?.ufc_slug, fixture.slug);
+});
+
+// Spivac–Pinto: cancelled while UFCStats refused us. ufc.com's feed had
+// dropped it; its cached page still had it on the main card.
+for (const fixture of [
+  { label: "a bout off ufc.com's whole feed on two reads is dropped while UFCStats is unread", dropped: true },
+  { label: "a recent UFCStats read outranks the feed", unreadHours: 1 },
+  { label: "a past card loses nothing to the feed", date: "2020-01-01" },
+  { label: "a fought bout is never dropped", outcome: "win" },
+  { label: "a feed that has not placed every bout drops nothing", unplaced: true },
+  { label: "a feed with a new opponent or another spelling drops nothing", added: ["Serhiy Spivac", "New Opponent"] },
+  { label: "a feed without most of the card drops nothing", shared: 1 },
+  { label: "a bout back on the feed starts over", returns: true },
+] as { label: string; dropped?: boolean; unreadHours?: number; date?: string; outcome?: string; unplaced?: boolean; added?: string[]; shared?: number; returns?: boolean }[]) test(fixture.label, async t => {
+  const id = "cafc000000000007", gone = "cafc000000000079";
+  // `storeEventDetail` opens its own transaction, so no savepoint here.
+  t.after(() => {
+    db.prepare("DELETE FROM odds WHERE fight_id = ?").run(gone);
+    for (const table of ["fights", "dropped_bouts"]) db.prepare(`DELETE FROM ${table} WHERE event_id = ?`).run(id);
+    db.prepare("DELETE FROM events WHERE id = ?").run(id);
+    db.prepare("DELETE FROM fighters WHERE id IN ('a0', 'b0', 'a1', 'b1', 'a2', 'b2', 'spivac', 'pinto')").run();
+  });
+  // Passed in, not mocked: the HTTP queue's spacing reads the real clock.
+  const start = Date.now();
+  db.prepare(`INSERT INTO events (id, name, date, location, ufc_slug, detail_fetched_at) VALUES (?, 'Off feed', ?, 'Riyadh', 'off-feed', ?)`)
+    .run(id, fixture.date ?? "2099-07-01", start - (fixture.unreadHours ?? 7) * 3_600_000);
+  const shared = [["Main One", "Main Two"], ["Third Alpha", "Third Beta"], ["Fourth Alpha", "Fourth Beta"]];
+  const insert = db.prepare("INSERT INTO fights (id, event_id, ord, f1_id, f2_id, f1_name, f2_name, f1_outcome) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+  shared.forEach(([f1, f2], ord) => insert.run(`cafc00000000007${ord}`, id, ord, `a${ord}`, `b${ord}`, f1, f2, null));
+  insert.run(gone, id, 3, "spivac", "pinto", "Serghei Spivac", "Mario Pinto", fixture.outcome ?? null);
+  db.prepare("INSERT INTO odds (fight_id) VALUES (?)").run(gone);
+  const cancelled = ["Serghei Spivac", "Mario Pinto"];
+  const row = ([f1, f2]: string[]) => `<div class="c-listing-fight__names-row"><span class="c-listing-fight__corner-name">${f1}</span><span class="c-listing-fight__corner-name">${f2}</span></div>`;
+  const page = `<div class="fight-card">${[...shared, cancelled].map(row).join("")}</div><script data-drupal-selector="drupal-settings-json">{"eventLiveStats":{"event_fmid":88}}</script>`;
+  let listed = [...shared.slice(0, fixture.shared ?? 3), fixture.added ?? ["Late Addition", "Short Notice"]];
+  const feed = () => ({ LiveEventDetail: { EventId: 88, Location: { City: "Riyadh" }, FightCard: listed.map((names, index) => ({
+    FightId: index + 1, FightOrder: index + 1, CardSegment: fixture.unplaced && index === 2 ? null : "Main",
+    Fighters: names.map(name => ({ Name: { FirstName: name.split(" ")[0], LastName: name.split(" ")[1] } })),
+  })) } });
+  t.mock.method(globalThis, "fetch", async (url: string) => url.includes("www.ufc.com") ? new Response(page) : Response.json(feed()));
+  const exists = () => !!db.prepare("SELECT 1 FROM fights WHERE id = ?").get(gone);
+  await syncEventSegments(id, start);
+  assert.ok(exists(), "one read is never enough");
+  await syncEventSegments(id, start + 60_000);
+  assert.ok(exists(), "nor is another straight after it");
+  if (fixture.returns) {
+    const without = listed;
+    listed = [...listed, cancelled];
+    await syncEventSegments(id, start + 11 * 60_000);
+    listed = without;
+  }
+  await syncEventSegments(id, start + 21 * 60_000);
+  assert.equal(exists(), !fixture.dropped);
+  const drop = db.prepare("SELECT confirmed, source_url FROM dropped_bouts WHERE event_id = ?").get(id);
+  assert.deepEqual(drop && { ...drop }, fixture.dropped ? { confirmed: 1, source_url: "https://www.ufc.com/event/off-feed" } : undefined);
+  assert.equal(!!db.prepare("SELECT 1 FROM odds WHERE fight_id = ?").get(gone), !fixture.dropped);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM fights WHERE event_id = ?").get(id)!.n, fixture.dropped ? 3 : 4);
+  if (!fixture.dropped) return;
+  assert.ok(db.prepare("SELECT 1 FROM fights WHERE event_id = ? AND segment IS NULL").get(id) === undefined, "no bout is left unplaced");
+  const event = await resolvePublicApi(new URL(`http://localhost/api/events/${id}`)) as any;
+  assert.equal(event.cancelled.length, 1, "the event page lists it as cancelled");
+  assert.equal(cancelledBoutsOf("spivac", [])[0]?.source_url, "https://www.ufc.com/event/off-feed");
+
+  // UFCStats answers again and still lists it: its word stands.
+  const side = (id: string, name: string) => ({ id, name, outcome: null, kd: null, str: null, td: null, sub: null });
+  storeEventDetail({ id, name: "Off feed", date: "2099-07-01", location: "Riyadh", fights: [
+    ...shared.map(([f1, f2], ord) => ({ id: `cafc00000000007${ord}`, ord, f1: side(`a${ord}`, f1), f2: side(`b${ord}`, f2) })),
+    { id: gone, ord: 3, f1: side("spivac", "Serghei Spivac"), f2: side("pinto", "Mario Pinto") },
+  ].map(bout => ({ ...bout, weightClass: "Heavyweight", titleFight: false, method: null, methodDetails: null, round: null, time: null,
+    bonuses: { perf: false, fotn: false } })) } as any);
+  assert.ok(exists());
+  assert.equal(db.prepare("SELECT 1 FROM dropped_bouts WHERE event_id = ?").get(id), undefined);
 });

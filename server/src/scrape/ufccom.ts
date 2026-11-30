@@ -811,6 +811,8 @@ export async function fetchFightRoundScores(fightId: number): Promise<UfcFightSc
  * broadcasters and referees the same feed names. */
 export async function scrapeEventCard(slug: string): Promise<{
   segments: ScrapedSegmentBout[]; feedSegments: ScrapedSegmentBout[]; rounds: ScrapedBoutRounds[] | null; info: ScrapedEventInfo | null;
+  /** The feed is this page's, and names and places every bout it lists. */
+  feedWhole?: boolean;
   feedError?: string;
 }> {
   const html = await fetchHtml(`https://www.ufc.com/event/${slug}`, { timeoutMs: 40000 });
@@ -839,7 +841,8 @@ export async function scrapeEventCard(slug: string): Promise<{
     if (!Array.isArray(feedCard) || !feedCard.length) {
       throw new Error(`ufc.com event ${eventId} carried no fight card`);
     }
-    return { segments, feedSegments: parseFeedSegments(feed, fightIds, pageEventId), rounds: parseCardRounds(feed, fightIds, pageEventId), info };
+    const feedSegments = parseFeedSegments(feed, fightIds, pageEventId);
+    return { segments, feedSegments, feedWhole: feedSegments.length === feedCard.length, rounds: parseCardRounds(feed, fightIds, pageEventId), info };
   } catch (error) {
     // A failed optional feed must not discard the event page's explicit split,
     // or clear stored rounds/venue/officials as though the feed confirmed none.
