@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
@@ -6,6 +6,12 @@ import { DATA_DIR, db, getMeta, setMeta } from "./db.ts";
 import { clearSyncErrors, OUTAGE_MS, outageReport, recentSyncError, recordSyncError, syncStatus } from "./sync-status.ts";
 import { HttpRateLimitError } from "./http.ts";
 import { syncNews } from "./news.ts";
+import { UFCSTATS_REFUSED } from "./scrape/ufcstats.ts";
+
+// An archive copy may hold production's refusal; see `ufcstats-refusal.test.ts`.
+const ufcStatsRefused = getMeta(UFCSTATS_REFUSED);
+before(() => setMeta(UFCSTATS_REFUSED, ""));
+after(() => setMeta(UFCSTATS_REFUSED, ufcStatsRefused ?? ""));
 
 test("sync errors are kept newest first, grouped by job, and sources say when they are late", () => {
   const saved = { errors: getMeta("sync_errors"), last: getMeta("last_sync_error"), tick: getMeta("last_tick_at") };
@@ -180,6 +186,9 @@ test("a firewall block that goes on is reported once a day for its host, and a n
   assert.equal(outageReport("third job", block("another-host.example", t0, "b1"), t0 + 25 * HOUR), true, "another host is its own news");
   assert.equal(outageReport("blocked job", block("blocked-host.example", t0 + 26 * HOUR, "c1"), t0 + 26 * HOUR), true,
     "blocked again after the host answered");
+  const check = (status: number) => new HttpRateLimitError("http://checked-host.example/fight/1", t0 + HOUR, "the site asks for a browser check", status, t0);
+  assert.equal(outageReport("fight_detail 1", check(503), t0), true, "a refusal is no passing moment, whatever its page's status");
+  assert.equal(outageReport("fight_detail 2", check(200), t0 + HOUR), false);
   assert.equal(outageReport("plain 429", new HttpRateLimitError("https://limited.example/x", t0, "slow down"), t0), false, "a rate limit is still a passing moment");
 });
 

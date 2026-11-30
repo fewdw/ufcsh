@@ -101,3 +101,68 @@ test("an API's own 403 is not a block", async (t) => {
   await assert.rejects(postJson("https://api-403.example/gql", {}), /Unknown query/);
   assert.equal(request.mock.callCount(), 4, "each try reaches the host, with its retry");
 });
+
+// Invented pages: neither copies a real site's.
+const UNKNOWN_CHECK = '<title>Checking your browser</title><script nonce="abc">/* unknown */</script><noscript>This site requires JavaScript.</noscript>';
+const KNOWN_CHECK = `<p>Checking your browser</p><script>nonce="abc"; new Array(1+1).join('0')</script>`;
+/** A response read at `url`, as after redirects. */
+const from = (url: string, body: string, status = 200) => Object.defineProperty(new Response(body, { status }), "url", { value: url });
+
+test("a browser check we don't know is a refusal by the host asked for: one request, nothing sent, doubling to a day, reset by a real page", async (t) => {
+  const started = Date.parse("2030-01-01T00:00:00Z");
+  let now = started;
+  t.mock.method(Date, "now", () => now);
+  const request = t.mock.method(globalThis, "fetch", async (input: string | URL | Request, _init?: RequestInit) =>
+    from(String(input).replace("http://check", "https://www.check"), UNKNOWN_CHECK));
+  const results = await Promise.allSettled([1, 2, 3].map(id => fetchHtml(`http://check.example/fight/${id}`)));
+  assert.equal(request.mock.callCount(), 1, "no retry, and queued pages fail at once");
+  for (const result of results) {
+    assert.ok(result.status === "rejected" && result.reason instanceof HttpRateLimitError);
+    assert.deepEqual(result.reason.blocked, { host: "check.example", since: started }, "the host asked for, not the one it redirects to");
+    assert.equal(result.reason.message, "HTTP 200 for http://check.example/fight/1; retry after 2030-01-01T01:00:00.000Z: the site asks for a browser check that this server doesn't pass");
+  }
+  const waits: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    now += (i ? waits[i - 1] : 1) * 3_600_000;
+    const error = await fetchHtml("http://check.example/events").catch((err: HttpRateLimitError) => err);
+    assert.ok(error instanceof HttpRateLimitError);
+    assert.deepEqual(error.blocked, { host: "check.example", since: started }, "one run of refusals");
+    waits.push((error.retryAt - now) / 3_600_000);
+  }
+  assert.deepEqual(waits, [2, 4, 8, 16, 24, 24]);
+  assert.equal(request.mock.callCount(), 7, "one request per cooldown");
+  assert.ok(request.mock.calls.every(call => call.arguments[1]?.method === undefined), "nothing is ever submitted");
+
+  now += 24 * 3_600_000;
+  request.mock.mockImplementationOnce(async () => new Response("Unavailable", { status: 503 }));
+  await assert.rejects(fetchHtml("http://check.example/events", { retries: 0 }), /HTTP 503/);
+  request.mock.mockImplementationOnce(async () => new Response("<h1>Events</h1>"));
+  assert.equal(await fetchHtml("http://check.example/events"), "<h1>Events</h1>");
+  const again = await fetchHtml("http://check.example/events").catch((err: HttpRateLimitError) => err);
+  assert.ok(again instanceof HttpRateLimitError);
+  assert.deepEqual([again.retryAt - now, again.blocked?.since], [3_600_000, now], "a new run starts at an hour");
+});
+
+test("a browser check that names no nonce is a refusal too, never a page; an article that mentions one is a page", async (t) => {
+  const request = t.mock.method(globalThis, "fetch", async () => new Response("<h1>Checking your browser…</h1><p>This site requires JavaScript.</p>"));
+  await assert.rejects(fetchHtml("https://no-nonce.example/"), HttpRateLimitError);
+  assert.equal(request.mock.callCount(), 1);
+  request.mock.mockImplementation(async () => new Response("<p>Checking your browser is up to date</p>"));
+  assert.match(await fetchHtml("https://article.example/"), /up to date/);
+});
+
+test("a known check still standing after three answers is a refusal, not retried", async (t) => {
+  const request = t.mock.method(globalThis, "fetch", async (_input: string | URL | Request, _init?: RequestInit) => new Response(KNOWN_CHECK));
+  const error = await fetchHtml("https://not-passed.example/").catch((err: HttpRateLimitError) => err);
+  assert.ok(error instanceof HttpRateLimitError);
+  assert.equal(error.blocked?.host, "not-passed.example");
+  await assert.rejects(fetchHtml("https://not-passed.example/"), HttpRateLimitError);
+  assert.deepEqual(request.mock.calls.map(call => call.arguments[1]?.method ?? "GET"), ["GET", "POST", "GET", "POST", "GET", "POST"], "once through, as before");
+});
+
+test("a Cloudflare block after a redirect is kept under the host asked for", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => from("https://www.moved.example/", '<h1 data-translate="block_headline"></h1>', 403));
+  const error = await fetchHtml("https://moved.example/").catch((err: HttpRateLimitError) => err);
+  assert.ok(error instanceof HttpRateLimitError);
+  assert.equal(error.blocked?.host, "moved.example");
+});
