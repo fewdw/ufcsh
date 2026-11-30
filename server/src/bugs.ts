@@ -1595,7 +1595,7 @@ function upcomingWithoutSegment(): BugCheck {
     id: "upcoming-no-segment",
     group: "Fights & events",
     label: "Upcoming bouts not placed on ufc.com's card",
-    description: "A bout is missing its section (early prelims, prelims or main card) or its place on ufc.com's card. Confirmed sections remain visible; unplaced bouts have their own confirmation notice. Bout start estimates wait for the full split. Missing positions fall back to UFCStats' list, which puts a late addition at the bottom. Tracked from announcement, even weeks out: ufc.com may not have listed the booking or published its section yet, or its names differ from UFCStats.",
+    description: "A bout is missing its section (early prelims, prelims or main card) or its place on ufc.com's card. Confirmed sections remain visible; unplaced bouts have their own confirmation notice. Bout start estimates wait for the full split. Missing positions fall back to UFCStats' list, which puts a late addition at the bottom. Tracked from announcement, even weeks out: ufc.com may not have listed the booking or published its section yet, its names differ from UFCStats, or the bout is off and UFCStats, which we can't read, hasn't dropped it. After six hours unread, a bout ufc.com's full feed leaves out on two reads is removed, unless a name matches a bout the feed adds.",
     grade: ahead([[3, "must"], [14, "minor"]]),
   }, rows.map((fight) => fightItem(fight, {
     facts: [["ufc.com slug", fight.ufc_slug ?? "none"], ["Segments read", ago(fight.segments_fetched_at)]],
