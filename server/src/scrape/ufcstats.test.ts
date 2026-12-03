@@ -33,4 +33,10 @@ test("an event page with a bout row it can't tie to a fight is rejected, not rea
   await assert.rejects(scrapeEventDetail("face0000000000s4"), /Incomplete event page/);
   t.mock.method(globalThis, "fetch", async () => new Response(page(row('data-link="http://ufcstats.com/fight-details/cccc"'))));
   assert.equal((await scrapeEventDetail("face0000000000s2")).fights.length, 1);
+  // UFCStats' November 2026 markup: a relative data-href and relative fighter links.
+  const relative = row('data-href="/fight-details/eeee"').replaceAll("http://ufcstats.com/", "/").replace('class="js-fight-details-click"', 'class="row-clickable"')
+    .replace(/(<a [^>]+>[^<]+<\/a>)/g, "<p>$1</p>");
+  t.mock.method(globalThis, "fetch", async () => new Response(page(relative)));
+  const [bout] = (await scrapeEventDetail("face0000000000s5")).fights;
+  assert.deepEqual([bout.id, bout.f1.id, bout.f2.id, bout.f1.name, bout.f2.name], ["eeee", "aaaa", "bbbb", "A Fixture", "B Fixture"]);
 });

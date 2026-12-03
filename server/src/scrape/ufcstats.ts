@@ -5,7 +5,9 @@ import { getMeta, setMeta } from "../db.ts";
 import { fetchHtml, HttpRateLimitError } from "../http.ts";
 import { cleanText, idFromUrl, normName, toIsoDate } from "../util.ts";
 
-const BASE = "http://ufcstats.com";
+// The site's own address: the bare http one redirects here, and its browser
+// check's pass is a cookie for this host only.
+const BASE = "https://www.ufcstats.com";
 
 /** When UFCStats began refusing this server, kept across restarts for Admin
  *  (`sync-status.ts`). Only a good read of the events list, due every ten
@@ -82,6 +84,10 @@ export type ScrapedEventDetail = {
   fights: ScrapedFight[];
 };
 
+/** A bout row's fight page: `data-link` until November 2026, a relative
+ *  `data-href` since. */
+const rowLink = ($: CheerioAPI, tr: AnyNode): string => $(tr).attr("data-link") ?? $(tr).attr("data-href") ?? "";
+
 export async function scrapeEventDetail(eventId: string, options?: { timeoutMs?: number; retries?: number }): Promise<ScrapedEventDetail> {
   const html = await fetchPage(`/event-details/${eventId}`, options);
   const $ = cheerio.load(html);
@@ -102,10 +108,10 @@ export async function scrapeEventDetail(eventId: string, options?: { timeoutMs?:
   // A row is a bout's when it links a fighter or its fight page: one carrying
   // only the fight link is a damaged bout row, not something else.
   $("tr").filter((_, tr) => $(tr).find("a[href*='fighter-details'], a[href*='fight-details']").length > 0
-    || $(tr).hasClass("js-fight-details-click") || /fight-details/.test($(tr).attr("data-link") ?? "")).each((ord, tr) => {
+    || $(tr).hasClass("js-fight-details-click") || /fight-details/.test(rowLink($, tr))).each((ord, tr) => {
     const row = $(tr);
     const cols = row.find("td");
-    const fightId = idFromUrl(row.attr("data-link"), "fight-details");
+    const fightId = idFromUrl(rowLink($, tr), "fight-details");
     const fighters = cols.eq(1).find("a[href*='fighter-details']").toArray().map((a) => idFromUrl($(a).attr("href"), "fighter-details")).filter(Boolean);
     if (!fightId || fighters.length !== 2) {
       unreadable++;
