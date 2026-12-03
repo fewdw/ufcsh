@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fetchHtml, HttpRateLimitError, postJson } from "./http.ts";
+import { createHash } from "node:crypto";
+import { fetchHtml, HttpRateLimitError, parseChallenge, postJson } from "./http.ts";
 
 for (const [name, retryAfter, delay] of [
   ["seconds", "120", 120_000],
@@ -108,7 +109,7 @@ const KNOWN_CHECK = `<p>Checking your browser</p><script>nonce="abc"; new Array(
 /** A response read at `url`, as after redirects. */
 const from = (url: string, body: string, status = 200) => Object.defineProperty(new Response(body, { status }), "url", { value: url });
 
-test("a browser check we don't know is a refusal by the host asked for: one request, nothing sent, doubling to a day, reset by a real page", async (t) => {
+test("a browser check we don't know is a refusal by the host asked for: one request, nothing sent, one try an hour, reset by a real page", async (t) => {
   const started = Date.parse("2030-01-01T00:00:00Z");
   let now = started;
   t.mock.method(Date, "now", () => now);
@@ -123,17 +124,17 @@ test("a browser check we don't know is a refusal by the host asked for: one requ
   }
   const waits: number[] = [];
   for (let i = 0; i < 6; i++) {
-    now += (i ? waits[i - 1] : 1) * 3_600_000;
+    now += 3_600_000;
     const error = await fetchHtml("http://check.example/events").catch((err: HttpRateLimitError) => err);
     assert.ok(error instanceof HttpRateLimitError);
     assert.deepEqual(error.blocked, { host: "check.example", since: started }, "one run of refusals");
     waits.push((error.retryAt - now) / 3_600_000);
   }
-  assert.deepEqual(waits, [2, 4, 8, 16, 24, 24]);
+  assert.deepEqual(waits, [1, 1, 1, 1, 1, 1], "a check never stretches past an hour, as a firewall block does");
   assert.equal(request.mock.callCount(), 7, "one request per cooldown");
   assert.ok(request.mock.calls.every(call => call.arguments[1]?.method === undefined), "nothing is ever submitted");
 
-  now += 24 * 3_600_000;
+  now += 3_600_000;
   request.mock.mockImplementationOnce(async () => new Response("Unavailable", { status: 503 }));
   await assert.rejects(fetchHtml("http://check.example/events", { retries: 0 }), /HTTP 503/);
   request.mock.mockImplementationOnce(async () => new Response("<h1>Events</h1>"));
@@ -165,4 +166,39 @@ test("a Cloudflare block after a redirect is kept under the host asked for", asy
   const error = await fetchHtml("https://moved.example/").catch((err: HttpRateLimitError) => err);
   assert.ok(error instanceof HttpRateLimitError);
   assert.equal(error.blocked?.host, "moved.example");
+});
+
+// Invented, in the shape UFCStats' check took in November 2026: the target
+// written out and the answer posted to a path the script names.
+const challengePage = (nonce: string, target: string) => `<p>Checking your browser…</p><noscript>This site requires JavaScript.</noscript>
+<script>var nonce="${nonce}",
+    target="${target}";
+var xhr=new XMLHttpRequest();xhr.open('POST',"/__pass",true);xhr.send('nonce='+encodeURIComponent(nonce)+'&n='+n);</script>`;
+
+test("both check formats are read; anything else, or a target too long to meet, is not", () => {
+  assert.deepEqual(parseChallenge(challengePage("ab12", "00")), { nonce: "ab12", target: "00", path: "/__pass" });
+  assert.deepEqual(parseChallenge(KNOWN_CHECK), { nonce: "abc", target: "0", path: "/__c" });
+  assert.equal(parseChallenge(UNKNOWN_CHECK), null);
+  assert.equal(parseChallenge(challengePage("ab12", "")), null);
+  assert.equal(parseChallenge(challengePage("ab12", "000000")), null);
+});
+
+test("a check passed after a redirect is answered, and the page asked again, where the site redirected", async (t) => {
+  const pass = "_pass=ok";
+  const request = t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const cookie = new Headers(init?.headers).get("Cookie");
+    if (init?.method === "POST") {
+      const [, nonce, n] = /nonce=([^&]+)&n=(\d+)/.exec(String(init.body)) ?? [];
+      const solved = createHash("sha256").update(`${nonce}:${n}`).digest("hex").startsWith("00");
+      return new Response(null, { status: solved ? 204 : 403, headers: solved ? { "Set-Cookie": `${pass}; Path=/` } : {} });
+    }
+    // Fetch drops cookies on a redirect to another origin, so the bare
+    // address only ever sees the check.
+    if (url.startsWith("http://pow.example")) return from(url.replace("http://pow", "https://www.pow"), challengePage("n0nce", "00"));
+    return from(url, cookie === pass ? "<h1>Events</h1>" : challengePage("n0nce", "00"));
+  });
+  assert.equal(await fetchHtml("http://pow.example/events"), "<h1>Events</h1>");
+  assert.deepEqual(request.mock.calls.map(call => `${call.arguments[1]?.method ?? "GET"} ${String(call.arguments[0])}`),
+    ["GET http://pow.example/events", "POST https://www.pow.example/__pass", "GET https://www.pow.example/events"]);
 });

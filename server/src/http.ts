@@ -20,7 +20,7 @@ function userAgent(url: string): string {
 
 // Minimum gap between requests per host, so we stay a polite, low-volume client.
 const HOST_GAP_MS: Record<string, number> = {
-  "ufcstats.com": 700,
+  "www.ufcstats.com": 700,
   "www.ufc.com": 1500,
   // One serialized request per second keeps the bulk odds import respectful
   // while allowing a full one-time career backfill to finish in minutes, not hours.
@@ -86,14 +86,16 @@ async function rateLimitError(state: HostState, res: Response, url: string): Pro
 }
 
 /** A site refusing this server, not a passing error. The host gets one try
- *  an hour, then each refusal in a row doubles the wait up to a day, until a
- *  request gets through. A restart starts again at an hour. `url` is the
- *  address asked for, not one it redirected to: its host owns the queue. */
+ *  an hour, then each firewall block in a row doubles the wait up to a day,
+ *  until a request gets through. A browser check stays at one page an hour:
+ *  it is one request, and the site it guards may be the card's only source on
+ *  fight night. A restart starts again at an hour. `url` is the address asked
+ *  for, not one it redirected to: its host owns the queue. */
 const BLOCK_COOLDOWN_MS = 60 * 60_000;
 const BLOCK_COOLDOWN_MAX_MS = 24 * 60 * 60_000;
 
-function refusal(state: HostState, status: number, url: string, detail: string): HttpRateLimitError {
-  const cooldown = Math.min(BLOCK_COOLDOWN_MS * 2 ** state.blocks, BLOCK_COOLDOWN_MAX_MS);
+function refusal(state: HostState, status: number, url: string, detail: string, { doubling = true } = {}): HttpRateLimitError {
+  const cooldown = doubling ? Math.min(BLOCK_COOLDOWN_MS * 2 ** state.blocks, BLOCK_COOLDOWN_MAX_MS) : BLOCK_COOLDOWN_MS;
   if (!state.blocks) state.blockedSince = Date.now();
   state.blocks++;
   const error = new HttpRateLimitError(url, Date.now() + cooldown, detail, status, state.blockedSince);
@@ -112,11 +114,24 @@ function blockError(state: HostState, status: number, text: string, url: string)
 }
 
 /** A browser-check page in place of the one asked for, often as a 200.
- *  UFCStats changed its check in November 2026. It is the site's access
- *  control: one we don't pass is a refusal, not something to work around. */
+ *  UFCStats has served a proof-of-work check since we started reading it
+ *  (rewritten in November 2026: the target written out rather than built).
+ *  One we can't read is a refusal: nothing is sent and the host waits. */
 const isBrowserCheck = (text: string) =>
   text.includes("Checking your browser") && /nonce=|requires JavaScript/i.test(text);
 const BROWSER_CHECK = "the site asks for a browser check that this server doesn't pass";
+
+/** The proof of work a check page asks for: a hash of `nonce:n` beginning
+ *  with `target`, posted to a path on the same site. Null for anything else,
+ *  or for a target too long to meet in a moment. */
+export function parseChallenge(html: string): { nonce: string; target: string; path: string } | null {
+  const nonce = html.match(/nonce\s*=\s*"([^"]+)"/)?.[1];
+  const zeros = html.match(/new Array\((\d+)\+1\)\.join\('0'\)/)?.[1];
+  const target = zeros != null ? "0".repeat(Number(zeros)) : html.match(/target\s*=\s*"([0-9a-f]*)"/)?.[1];
+  const path = html.match(/\.open\(\s*['"]POST['"]\s*,\s*['"](\/[\w/-]*)['"]/)?.[1] ?? "/__c";
+  if (!nonce || target == null || !target.length || target.length > 5) return null;
+  return { nonce, target, path };
+}
 
 function absorbCookies(state: HostState, res: Response): void {
   const setCookie = res.headers.getSetCookie?.() ?? [];
@@ -135,13 +150,12 @@ function absorbCookies(state: HostState, res: Response): void {
 /** Solve the site's proof-of-work interstitial exactly like its own script
  *  would. False, with nothing sent, for any other check. */
 async function solveChallenge(state: HostState, origin: string, html: string): Promise<boolean> {
-  const nonce = html.match(/nonce="([^"]+)"/)?.[1];
-  const zeros = html.match(/new Array\((\d+)\+1\)\.join\('0'\)/)?.[1];
-  if (!nonce || !zeros) return false;
-  const target = "0".repeat(Number(zeros));
+  const challenge = parseChallenge(html);
+  if (!challenge) return false;
+  const { nonce, target, path } = challenge;
   let n = 0;
   while (!createHash("sha256").update(`${nonce}:${n}`).digest("hex").startsWith(target)) n++;
-  const res = await fetch(`${origin}/__c`, {
+  const res = await fetch(`${origin}${path}`, {
     method: "POST",
     headers: {
       "User-Agent": userAgent(origin),
@@ -149,15 +163,19 @@ async function solveChallenge(state: HostState, origin: string, html: string): P
       ...(state.cookie ? { Cookie: state.cookie } : {}),
     },
     body: `nonce=${encodeURIComponent(nonce)}&n=${n}`,
+    signal: AbortSignal.timeout(15000),
   });
   absorbCookies(state, res);
-  return true;
+  return res.ok;
 }
 
 async function fetchOnce(state: HostState, url: string, timeoutMs: number): Promise<string> {
   let status = 0;
+  // Fetch drops our cookie on a redirect to another origin, so a pass earned
+  // at the address a page redirected to is shown there.
+  let at = url;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch(url, {
+    const res = await fetch(at, {
       headers: {
         "User-Agent": userAgent(url),
         Accept: "text/html,application/xhtml+xml,*/*;q=0.8",
@@ -172,7 +190,8 @@ async function fetchOnce(state: HostState, url: string, timeoutMs: number): Prom
     const text = await res.text();
     if (isBrowserCheck(text)) {
       status = res.status;
-      if (!await solveChallenge(state, new URL(res.url || url).origin, text)) break;
+      if (!await solveChallenge(state, new URL(res.url || at).origin, text)) break;
+      at = res.url || at;
       continue;
     }
     const blocked = blockError(state, res.status, text, url);
@@ -181,7 +200,7 @@ async function fetchOnce(state: HostState, url: string, timeoutMs: number): Prom
     return text;
   }
   // A check we don't know, or one still there after three answers.
-  throw refusal(state, status, url, BROWSER_CHECK);
+  throw refusal(state, status, url, BROWSER_CHECK, { doubling: false });
 }
 
 /** Throttled, retrying, challenge-aware page fetch. All scraping goes through here. */
