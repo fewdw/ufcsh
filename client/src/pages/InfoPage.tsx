@@ -101,9 +101,9 @@ export default function InfoPage() {
           </Section>
 
           <Section id="changelog">
-            <p><time dateTime="2026-11-29">November 29, 2026</time></p>
+            <p><time dateTime="2026-12-04">December 4, 2026</time></p>
             <ul>
-              <li>While UFCStats can&apos;t be read, cancelled bouts can come off upcoming cards using ufc.com&apos;s live card.</li>
+              <li>Upcoming cards reflect late opponent changes again when UFCStats updates a bout.</li>
             </ul>
           </Section>
         </div>
