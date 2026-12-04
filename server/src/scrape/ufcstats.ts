@@ -5,7 +5,7 @@ import { getMeta, setMeta } from "../db.ts";
 import { fetchHtml, HttpRateLimitError } from "../http.ts";
 import { cleanText, idFromUrl, normName, toIsoDate } from "../util.ts";
 
-const BASE = "http://ufcstats.com";
+const BASE = "https://www.ufcstats.com";
 
 /** When UFCStats began refusing this server, kept across restarts for Admin
  *  (`sync-status.ts`). Only a good read of the events list, due every ten
@@ -101,11 +101,11 @@ export async function scrapeEventDetail(eventId: string, options?: { timeoutMs?:
   let unreadable = 0;
   // A row is a bout's when it links a fighter or its fight page: one carrying
   // only the fight link is a damaged bout row, not something else.
-  $("tr").filter((_, tr) => $(tr).find("a[href*='fighter-details'], a[href*='fight-details']").length > 0
-    || $(tr).hasClass("js-fight-details-click") || /fight-details/.test($(tr).attr("data-link") ?? "")).each((ord, tr) => {
+  $("tr").filter((_, tr) => $(tr).is(".js-fight-details-click, .b-fight-details__table-body .row-clickable, [data-link*='fight-details/'], [data-href*='fight-details/']")
+    || $(tr).find("a[href*='fighter-details'], a[href*='fight-details']").length > 0).each((ord, tr) => {
     const row = $(tr);
     const cols = row.find("td");
-    const fightId = idFromUrl(row.attr("data-link"), "fight-details");
+    const fightId = idFromUrl(row.attr("data-href"), "fight-details") || idFromUrl(row.attr("data-link"), "fight-details");
     const fighters = cols.eq(1).find("a[href*='fighter-details']").toArray().map((a) => idFromUrl($(a).attr("href"), "fighter-details")).filter(Boolean);
     if (!fightId || fighters.length !== 2) {
       unreadable++;

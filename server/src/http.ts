@@ -20,7 +20,7 @@ function userAgent(url: string): string {
 
 // Minimum gap between requests per host, so we stay a polite, low-volume client.
 const HOST_GAP_MS: Record<string, number> = {
-  "ufcstats.com": 700,
+  "www.ufcstats.com": 700,
   "www.ufc.com": 1500,
   // One serialized request per second keeps the bulk odds import respectful
   // while allowing a full one-time career backfill to finish in minutes, not hours.
@@ -136,11 +136,14 @@ function absorbCookies(state: HostState, res: Response): void {
  *  would. False, with nothing sent, for any other check. */
 async function solveChallenge(state: HostState, origin: string, html: string): Promise<boolean> {
   const nonce = html.match(/nonce="([^"]+)"/)?.[1];
-  const zeros = html.match(/new Array\((\d+)\+1\)\.join\('0'\)/)?.[1];
-  if (!nonce || !zeros) return false;
-  const target = "0".repeat(Number(zeros));
+  const zeros = html.match(/new Array\(([1-4])\+1\)\.join\('0'\)/)?.[1];
+  const literal = origin === "https://www.ufcstats.com" && html.match(/\btarget\s*=\s*"(0{1,4})"/)?.[1];
+  const target = literal || "0".repeat(Number(zeros ?? 0));
+  if (!nonce || !target) return false;
   let n = 0;
-  while (!createHash("sha256").update(`${nonce}:${n}`).digest("hex").startsWith(target)) n++;
+  while (!createHash("sha256").update(`${nonce}:${n}`).digest("hex").startsWith(target)) {
+    if (++n >= 500_000) return false;
+  }
   const res = await fetch(`${origin}/__c`, {
     method: "POST",
     headers: {
