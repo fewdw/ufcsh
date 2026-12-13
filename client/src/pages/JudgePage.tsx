@@ -1,3 +1,4 @@
+import { DEFAULT_SORT, SHOW_LABELS, SORTS } from "../controversy";
 import { Fragment } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { ControversialList, ControversialShow, JudgeProfile } from "../api";
@@ -7,10 +8,11 @@ import { RESULT_PILL } from "../ui";
 import { PANEL } from "../components/chartTokens";
 import { segmentedGroup, segmentedIdle, segmentedOption, segmentedSelected } from "../components/segmented";
 import { gapChip, pct, officialRows, useKeptApi, useUrlFilters } from "../research";
-import ControversyRow, { ControversyMethod, DEFAULT_SORT, RoundByRound, SHOW_LABELS, SORTS } from "../components/ControversyRow";
+import ControversyRow, { ControversyMethod, RoundByRound } from "../components/ControversyRow";
 import { SITE_URL, useSeo } from "../seo";
 import RequestNotice from "../components/RequestNotice";
-import { LoadMore, useInfiniteList } from "../components/InfiniteList";
+import { useInfiniteList } from "../useInfiniteList";
+import { LoadMore } from "../components/InfiniteList";
 import {
   BOUT_LIST, FilterSearch, FilterSelect, IdentityCard, ListHeading, NotFound, PageState, Panel, ProfileColumns, RankRows,
   TitleNote, Wheel, YearBars, YearRange,

@@ -1,14 +1,14 @@
 import CareerStatDetails from "./CareerStatDetails";
 import { decidingRound } from "../decidingRound";
-import { PANEL } from "./chartTokens";
+import { CHART_TEXT, PANEL } from "./chartTokens";
 import { Fragment } from "react";
 import { Link, useLocation } from "react-router-dom";
 import type { CareerBefore, ComparisonBlock, FightDetailBlock, Matchup, RoundBlock } from "../api";
 import { useApi } from "../api";
-import { decimalScore, type ScoreSummary } from "../scoring";
+import { deductedIn, deductionSentence, decimalScore, type ScoreSummary } from "../scoring";
 import { lastName } from "../format";
 import { RESULT_PILL } from "../ui";
-import { SIGNAL_TONE, signalPills } from "./ControversyRow";
+import { SIGNAL_TONE, signalPills } from "../controversy";
 import { MediaDetails, MediaSplit, type MediaScores } from "./MediaScores";
 import { mediaTally } from "../mediaScores";
 import { Tooltip as TipBubble } from "./Tooltip";
@@ -54,7 +54,7 @@ const BAR = "w-6 shrink-0 @[36rem]:w-9";
 
 /** One text size for the content of every stats panel — figures, labels, rows.
  *  The largest that still fits the tightest cell (a five-round column). */
-export const CHART_TEXT = "text-[11px]";
+export { CHART_TEXT };
 
 export const PANEL_SHELL = PANEL;
 const shell = PANEL_SHELL;
@@ -1186,21 +1186,6 @@ function ControversyLine({ row }: { row: NonNullable<NonNullable<Matchup["judgin
 }
 
 type Judge = NonNullable<FightDetailBlock["judges"]>[number];
-type Deduction = NonNullable<FightDetailBlock["deductions"]>[number];
-
-/** "Evloev lost a point in round 4: low blow." */
-export function deductionSentence(fight: Matchup, deduction: Deduction): string {
-  const points = deduction.points === 1 ? "a point" : `${deduction.points} points`;
-  return `${lastName(fight[deduction.side].name)} lost ${points} in round ${deduction.round}${deduction.reason ? `: ${deduction.reason.toLowerCase()}` : ""}.`;
-}
-
-/** Points the referee took from each side in one round. */
-export function deductedIn(deductions: Deduction[], round: number): Partial<Record<Side, number>> {
-  const taken: Partial<Record<Side, number>> = {};
-  for (const deduction of deductions) if (deduction.round === round) taken[deduction.side] = (taken[deduction.side] ?? 0) + deduction.points;
-  return taken;
-}
-
 /** Recorded scores, with a red badge when a referee's deduction is included. */
 function ScorePair({ f1, f2, text, size, deducted }: { f1: number; f2: number; text: (value: number) => string; size: string; deducted?: Partial<Record<Side, number>> }) {
   const lead: Side | null = f1 > f2 ? "f1" : f2 > f1 ? "f2" : null;

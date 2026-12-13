@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType, type MouseEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
 import AccountButton from "./components/AccountButton";
 import CmdK from "./components/CmdK";
@@ -8,34 +8,25 @@ import { segmentedIdle, segmentedSelected } from "./components/segmented";
 import { ChevronDown, Moon, Shield, Sun } from "lucide-react";
 import { accountsEnabled, useAccount } from "./auth";
 import { rememberAdmin, useAdminResource, wasAdmin, type AdminSession } from "./admin";
-import { inMore, MORE_HOME, MoreGroups } from "./components/MoreNav";
+import { inMore, MORE_HOME } from "./moreNav";
+import { MoreGroups } from "./components/MoreNav";
 import { pageViewTracker, sendPageView, watchPageTiming } from "./pageViews";
 import { useSettings, withRanking } from "./settings";
 import { prefetch } from "./api";
 import { useLinkPrefetch, warmSections } from "./useLinkPrefetch";
-import { pages, type PageLoader } from "./pages";
+import { page } from "./loadPage";
+import { pages } from "./pages";
 import RouteErrorBoundary from "./components/RouteErrorBoundary";
 import ParlaySlip from "./components/ParlaySlip";
-import ReportIssueDialog from "./components/ReportIssueDialog";
 import { ShortcutProvider } from "./shortcuts";
 import { DevStatsOverlay, isDevSite } from "./devStats";
 import { LivePreviewPanel } from "./livePreview";
 
 /** Only a reader coming back from Google (or from signing in on the way)
  *  loads the calendar dialog here, to finish connecting their calendar. */
+const ReportIssueDialog = lazy(() => import("./components/ReportIssueDialog"));
 const GoogleCalendarReturn = lazy(() => import("./components/CalendarDialog").then(module => ({ default: module.GoogleCalendarReturn })));
 const returningToCalendar = accountsEnabled && /[?&]calendar=(google|signin)\./.test(window.location.search);
-
-/** A route's page: rendered directly once its code is in hand (the usual case,
- *  since every page's code is fetched in the background), through Suspense
- *  only before then. Chosen once per mount, so a page never remounts. */
-function page<M, P extends object>(load: PageLoader<M>, pick: (module: M) => ComponentType<P>) {
-  const Lazy = lazy(() => load().then(module => ({ default: pick(module) })));
-  return function Page(props: P) {
-    const [Component] = useState<ComponentType<P>>(() => load.module ? pick(load.module) : Lazy);
-    return <Component {...props} />;
-  };
-}
 
 const EventsPage = page(pages.events, module => module.default);
 const OverlayPage = page(pages.overlay, module => module.default);
@@ -234,7 +225,11 @@ function Header({ onSearch }: { onSearch: () => void }) {
       <div className={`flex justify-center border-t border-zinc-100 px-2.5 py-1.5 empty:hidden ${pillFits ? "md:hidden" : ""}`}>
         <LiveMatchup />
       </div>
-      {accountsEnabled ? <ReportIssueDialog open={reportOpen} onClose={() => setReportOpen(false)} /> : null}
+      {accountsEnabled && reportOpen ? (
+        <RouteErrorBoundary>
+          <Suspense fallback={null}><ReportIssueDialog open onClose={() => setReportOpen(false)} /></Suspense>
+        </RouteErrorBoundary>
+      ) : null}
     </header>
   );
 }

@@ -291,6 +291,13 @@ async function searchByName(local: LocalFighter): Promise<SherdogCandidate[]> {
   return searched;
 }
 
+/** A verified opponent may list a debutant without their middle name.
+ *  Only use this spelling to find candidates on that opponent's page. */
+function omitsMiddleName(full: string, short: string): boolean {
+  const parts = sourceName(full).split(" ");
+  return parts.length === 3 && sourceName(short) === `${parts[0]} ${parts[2]}`;
+}
+
 /** A booked fighter is named under "Upcoming Fights" on their opponent's
  *  verified page: a way to the profile when the source's search is down or
  *  doesn't list a new signing. */
@@ -304,18 +311,19 @@ async function bookedOpponentCandidates(local: LocalFighter): Promise<SherdogCan
   for (const page of pages) {
     const named = await sherdogUpcomingOpponents(page.source_url).catch(() => []);
     // The opponent's page may spell the name a letter differently (Lorenco, Lourenco).
-    for (const candidate of named) if (closeName(local.name, candidate.name)) found.set(candidate.url, candidate);
+    for (const candidate of named) if (closeName(local.name, candidate.name) || omitsMiddleName(local.name, candidate.name)) found.set(candidate.url, candidate);
   }
   return [...found.values()];
 }
 
 async function resolve(local: LocalFighter, knownUrl = "", verified = false): Promise<{ state: "verified"; value: VerifiedCandidate } | { state: "not_found" | "ambiguous"; reason: string }> {
   let searched: SherdogCandidate[] = [];
+  let booked: SherdogCandidate[] = [];
   if (!knownUrl) {
     let searchError: unknown = null;
     searched = await searchByName(local).catch((error) => { searchError = error; return []; });
     if (!searched.some((candidate) => samePersonName(local.name, candidate.name, candidate.nickname))) {
-      const booked = await bookedOpponentCandidates(local);
+      booked = await bookedOpponentCandidates(local);
       searched = [...booked, ...searched.filter((candidate) => !booked.some((found) => found.url === candidate.url))];
     }
     if (!searched.length && searchError) throw searchError;
@@ -343,7 +351,12 @@ async function resolve(local: LocalFighter, knownUrl = "", verified = false): Pr
     // have: its headline record drifts from UFCStats as a debut lands, and a
     // failed refresh would otherwise keep the old history, short that bout.
     const stillReconciles = verified && bouts.filter((bout) => bout.ufcFightId).length === known.length;
-    if (!stillReconciles && !isVerifiedIdentity(local, candidates.length, profile, bouts, known)) continue;
+    // A shortened name alone is never enough. Require the unique link on
+    // the booked opponent's page, matching biography and full W-L-D record.
+    const bookedDebutant = !known.length && booked.length === 1 && booked[0].url === profile.url
+      && omitsMiddleName(local.name, profile.name) && local.birth_date && profile.birthDate === local.birth_date
+      && local.wins + local.losses + local.draws > 0 && totalsMatch(local, profile);
+    if (!stillReconciles && !bookedDebutant && !isVerifiedIdentity(local, candidates.length, profile, bouts, known)) continue;
     const matchedUfc = bouts.filter((bout) => bout.ufcFightId).length;
     const bioScore = (local.birth_date && profile.birthDate === local.birth_date ? 20 : 0)
       + (local.nickname && normName(profile.nickname) === normName(local.nickname) ? 10 : 0);

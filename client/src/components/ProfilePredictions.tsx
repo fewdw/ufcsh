@@ -1,3 +1,4 @@
+import { predictionsList } from "../profileLists";
 import { useAuth } from "../auth";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -8,7 +9,8 @@ import Avatar from "./Avatar";
 import { ConfirmRemove, RemoveX } from "./ConfirmRemove";
 import { Pie, type Slice } from "./Pie";
 import { PANEL_SHELL, PanelHeading } from "./FightStats";
-import { fetchPage, LIST_META, CLEAR_REMOVE, LIST_ROW, LIST_VALUE, LoadMore, useInfiniteList, type ListSource } from "./InfiniteList";
+import { useInfiniteList } from "../useInfiniteList";
+import { LIST_META, CLEAR_REMOVE, LIST_ROW, LIST_VALUE, LoadMore } from "./InfiniteList";
 
 const RIGHT = "var(--color-pick-right)";
 const WRONG = "var(--color-pick-wrong)";
@@ -45,12 +47,6 @@ function Call({ label, right }: { label: string; right: boolean | null }) {
     {label}{right == null ? null : <span aria-hidden="true" className="ml-0.5">{right ? "✓" : "✗"}</span>}
   </span>;
 }
-
-/** A fan's predictions: public, so they are kept across a reload too. */
-export const predictionsList = (handle: string): ListSource<PredictionsData> => ({
-  key: `/api/profiles/${encodeURIComponent(handle)}/predictions`, saved: true,
-  load: offset => fetchPage<PredictionsData>(`/api/profiles/${encodeURIComponent(handle)}/predictions?offset=${offset}`, {}, "Predictions could not be loaded."),
-});
 
 export default function ProfilePredictions({ handle, mine }: { handle: string; mine: boolean }) {
   const { getToken } = useAuth();

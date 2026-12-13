@@ -3,6 +3,98 @@
 Measure first, then change what the measurement points at. This page records
 the targets, how to measure against them, and the last measured results.
 
+## Opening a card and caching matchups (2026-12-13)
+
+Compared production builds of `7f7deb0` and this branch on dev-pc with Node
+26.10.0. The budget check adds each route's module preloads to the shared
+scripts and stylesheets and counts each file once, gzip level 9. It used to
+count only the shared files, missing 105.2 KiB on the homepage.
+
+| First visit | Before (KiB gzip) | After (KiB gzip) | Limit (KiB gzip) |
+| --- | ---: | ---: | ---: |
+| Shared scripts and styles | 137.1 | 144.2 | 185 |
+| Home or event card | 242.3 | 176.3 | 200 |
+| Direct matchup | 242.3 | 243.0 | 255 |
+| Fighter | 199.4 | 196.9 | 210 |
+
+The card now loads 66.0 KiB less (27%). Pointing at or pressing a bout
+starts loading its detail module. A direct matchup still preloads both
+modules together. The report dialog loads when opened from the header.
+The React DOM client chunk grew by 8.1 KiB with the dependency updates.
+The other measured opening routes stay under 185 KiB. Run
+`node client/scripts/bundle-budget.ts` after the production build to check.
+
+For the response cache, serialized the 100 most recent completed matchups on
+a private copy of the dev archive, then stored the same strings in each
+implementation. Read every response back and checked the exact JSON. After
+forced garbage collection with `node --expose-gc`, the increase in
+`process.memoryUsage().arrayBuffers` fell from 12,699,393 to 867,426 bytes.
+The cache charged 867,616 bytes including keys in both runs. Each entry now
+retains just the encoded bytes in its own buffer. This measures retained
+buffer memory and excludes other process memory.
+
+## Tail latency and source lag (2026-12-13)
+
+In seven days, 21 public requests took at least 300 ms. Nine were stats
+reads and nine were page-view reports. The latter run outside the page's
+render path. Keep recording slow reports and missing URLs. A same-site
+referrer is a hint, since a client can supply it on any request.
+
+Measured on dev-pc against a private December 12 development snapshot,
+starting from `b4bc0ef`. Times below are milliseconds, nearest-rank
+percentiles. Each group used the same ordered URLs before and after.
+SHA-256 of the concatenated serialized responses matched for each group
+(3,056 responses in total). These measure server work on warm workers,
+excluding the shared response cache, compression, network and browser.
+
+### Two workers with two concurrent requests
+
+Run through the query pool after its normal warm-up. From the latest
+3,600 completed bouts, take every twelfth fight and the first 200 unique
+events and 100 unique first-corner fighters, with media rankings. Exercise
+12 variations of the opening stats page across ten limits (10 to 100).
+
+| Read | N | Median, before → after | p95 | p99 |
+| --- | ---: | ---: | ---: | ---: |
+| Stats | 120 | 64.78 → 17.95 | 105.97 → 23.90 | 145.28 → 29.49 |
+| Fight | 300 | 6.21 → 5.17 | 11.31 → 10.48 | 15.70 → 13.63 |
+| Event | 200 | 10.00 → 7.81 | 12.37 → 9.69 | 13.45 → 10.48 |
+| Fighter | 100 | 4.06 → 4.24 | 14.82 → 13.75 | 16.80 → 15.53 |
+
+Pool ready in 6.83 → 6.58 s with 1,604 → 1,583 MiB resident in this run.
+Small differences vary with load and garbage collection. Fighter latency
+was mixed across runs. Opening stats reuse one population per fight index.
+Different populations, method counts, comparisons and bout evidence still
+need their own aggregation. A separate 20-query mix including those cases
+gave p95 of 150.67 → 134.45 ms.
+
+### Directory pages on one warm index
+
+Call the metadata builder and public API resolver directly for every
+slug in sorted order. The filtered sample covers the first ten officials
+of each kind with five requests each (years, division, result, search and
+view). Each official still gets their own readings and filtered comparisons.
+Venue and location reads share completed fights by event. The search
+revision replaces a table scan based on the latest check timestamps.
+
+| Read | N | Median, before → after | p95 | p99 |
+| --- | ---: | ---: | ---: | ---: |
+| Judge metadata | 467 | 11.56 → 0.11 | 14.43 → 0.90 | 18.87 → 3.59 |
+| Judge API | 467 | 13.06 → 0.25 | 16.45 → 1.86 | 19.48 → 4.55 |
+| Judge filters | 50 | 5.63 → 2.47 | 15.75 → 6.48 | 19.07 → 9.35 |
+| Referee metadata | 249 | 5.00 → 0.13 | 6.29 → 0.80 | 6.95 → 4.17 |
+| Referee API | 249 | 4.91 → 0.07 | 6.60 → 0.77 | 8.05 → 2.20 |
+| Referee filters | 50 | 4.84 → 0.12 | 8.19 → 4.57 | 10.35 → 5.58 |
+| Venue metadata | 233 | 2.33 → 0.12 | 2.95 → 0.41 | 3.83 → 1.06 |
+| Venue API | 233 | 1.94 → 0.10 | 2.87 → 0.35 | 5.49 → 1.03 |
+| Location metadata | 169 | 2.75 → 0.19 | 5.23 → 0.37 | 10.67 → 1.59 |
+| Location API | 169 | 5.84 → 0.29 | 8.14 → 1.24 | 15.73 → 2.65 |
+
+After release, compare matched traffic windows by route and device,
+including p95, p99, slow counts, memory and largest contentful paint.
+The finished-fight HTML starts scores and predictions alongside the fight.
+The change in user-visible loading time still needs field measurements.
+
 ## Slow reads in production's week (2026-11-29)
 
 Admin listed 50 requests over 300 ms in seven days, nearly all the time spent
@@ -475,7 +567,7 @@ rerun affected checks. No browser was launched for infrastructure verification.
 | API p95 under a realistic mix at 2,000 req/s | under 500 ms |
 | Errors under that load | none (no 5xx, no dropped connections) |
 | Main client bundle (gzip) | under 130 KB; every page beyond Events loads on demand |
-| First load, every script and stylesheet `index.html` names (gzip) | under 185 KB, checked in CI (`client/scripts/bundle-budget.ts`); 166 KB on 2026-10-26 |
+| Opening scripts and styles including page preloads (gzip) | Shared shell under 185 KiB, route limits above. Checked in CI by `client/scripts/bundle-budget.ts` |
 | Real readers' LCP at p75 (Admin → Traffic → Load times) | under 2.5 s on phones |
 | Added memory per query worker for a new feature | stated in the change |
 

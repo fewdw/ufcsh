@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { dataRevision, db, getMeta, setMeta } from "./db.ts";
 import { resolvePublicApi } from "./api.ts";
-import { fighterRosterEvents, sameSigning, storedRosterMoves, syncUfcSignings, syncUfcStatuses, ufcDepartures, ufcSignings } from "./roster-moves.ts";
+import { fighterRosterEvents, rosterMoveFighter, sameSigning, storedRosterMoves, syncUfcSignings, syncUfcStatuses, ufcDepartures, ufcSignings } from "./roster-moves.ts";
 import type { NewAthlete, NewestAthlete } from "./scrape/ufccom.ts";
 
 const listed = (...slugs: string[]) => async (): Promise<NewestAthlete[]> => slugs.map(slug => ({ slug, name: slug }));
@@ -317,5 +317,31 @@ test("a report is matched again when a fighter, a bout or the signings change, n
       if (value === null) db.prepare("DELETE FROM meta WHERE key = ?").run(key);
       else setMeta(key, value!);
     }
+  }
+});
+
+test("a reviewed roster spelling follows the booking, while namesakes stay ambiguous", () => {
+  db.exec("BEGIN");
+  try {
+    db.exec("UPDATE fighters SET norm_name = 'other' WHERE norm_name IN ('roman puga', 'roman gabriel puga')");
+    db.exec(`INSERT INTO fighters (id, name, norm_name) VALUES
+      ('reviewed', 'Roman Gabriel Puga', 'roman gabriel puga'),
+      ('namesake', 'Roman Gabriel Puga', 'roman gabriel puga');
+      INSERT INTO events (id, name, date, complete) VALUES ('test-card', 'UFC Test', '2099-01-01', 0);
+      INSERT INTO fights (id, event_id, f1_id, f2_id, f1_name, f2_name)
+        VALUES ('test-bout', 'test-card', 'reviewed', 'x', 'Roman Gabriel Puga', 'X')`);
+    assert.equal(rosterMoveFighter("Roman Puga"), "reviewed");
+    db.exec("UPDATE fights SET f2_id = 'namesake' WHERE id = 'test-bout'");
+    assert.equal(rosterMoveFighter("Roman Puga"), null);
+    db.exec("UPDATE fighters SET norm_name = 'roman puga' WHERE id = 'namesake'");
+    assert.equal(rosterMoveFighter("Roman Puga"), "namesake");
+
+    db.exec("UPDATE fighters SET norm_name = 'testgiven testfamily', country_code = 'US' WHERE id = 'reviewed'");
+    assert.equal(rosterMoveFighter("Testfamily Test Given"), null);
+    db.exec("UPDATE fighters SET country_code = 'KR' WHERE id = 'reviewed'");
+    assert.equal(rosterMoveFighter("Testfamily Test Given"), "reviewed");
+    assert.equal(rosterMoveFighter("Testfamily Given Test"), null);
+  } finally {
+    db.exec("ROLLBACK");
   }
 });

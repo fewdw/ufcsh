@@ -15,6 +15,7 @@ function loader<M>(load: () => Promise<M>): PageLoader<M> {
  *  `useLinkPrefetch`, so a hovered link and an idle moment fetch the very
  *  chunk the route will render. */
 export const pages = {
+  fight: loader(() => import("./pages/FightPage")),
   events: loader(() => import("./pages/EventsPage")),
   fighter: loader(() => import("./pages/FighterPage")),
   rankings: loader(() => import("./pages/RankingsPage")),
@@ -35,7 +36,8 @@ export const pages = {
 
 /** The page a pathname opens, if it is one of ours. */
 export function pageFor(pathname: string): PageLoader | null {
-  if (pathname === "/" || /^\/(events|fights)\//.test(pathname)) return pages.events;
+  if (pathname.startsWith("/fights/")) return () => Promise.all([pages.events(), pages.fight()]);
+  if (pathname === "/" || pathname.startsWith("/events/")) return pages.events;
   if (pathname.startsWith("/fighters/")) return pages.fighter;
   if (pathname === "/rankings") return pages.rankings;
   if (pathname === "/stats") return pages.stats;

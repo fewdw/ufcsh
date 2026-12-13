@@ -13,12 +13,17 @@ export class OverloadedError extends Error {}
 
 export async function representation(result: ApiResult): Promise<Representation> {
   const raw = Buffer.from(result.json);
-  const compressed = raw.length > 1024 ? await compress(raw) : undefined;
+  // zlib can return a small view of a much larger allocation. The getter
+  // must retain only the exact payload we charged to the cache.
+  const encoded = raw.length > 1024 ? await compress(raw) : raw;
+  const stored = Buffer.allocUnsafeSlow(encoded.length);
+  encoded.copy(stored);
+  const compressed = encoded === raw ? undefined : stored;
   return {
     status: result.status, createdAt: Date.now(), compressed,
     etag: `W/"${createHash("sha256").update(raw).digest("base64url")}"`,
-    bytes: compressed?.length ?? raw.length,
-    get body() { return compressed ? gunzipSync(compressed) : raw; },
+    bytes: stored.length,
+    get body() { return compressed ? gunzipSync(compressed) : stored; },
   };
 }
 
@@ -67,6 +72,9 @@ export class ResponseCache {
     if (this.pending.size >= 1024) return Promise.reject(new OverloadedError("Too many pending requests"));
     const request = Promise.resolve().then(load).then(representation).then(value => {
       // Do not cache errors or missing records that may be arriving from a sync.
+      // A confirmed removal supersedes a stale copy even on a background
+      // refresh. A temporary failure still leaves the last good copy usable.
+      if (value.status === 404 || value.status === 410) this.remove(key);
       if (value.status === 200) {
         const bytes = value.bytes + Buffer.byteLength(key);
         this.remove(key);

@@ -4,7 +4,7 @@ import { CareerStatModal } from "../components/CareerStatDetails";
 import { isFightDay, landingEvent, liveFightId, taggedEvent } from "../liveEvent";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type Ref } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { prefetch, useApi } from "../api";
+import { apiCache, prefetch, useApi } from "../api";
 import type { CancelledBout, CardSchedule, CardSegment, EventDetail, EventFight, EventListItem, FightSide } from "../api";
 import { boutChange, clockTime, clockTimeWithZone, divisionName, formatDate, formatDateShort, formatMethod, isDecision, lastName, outcomeClasses, rankingTitle, rankLabel, roundsLabel } from "../format";
 import { useNow } from "../useNow";
@@ -16,7 +16,8 @@ import { Moneyline, moneylineLeg, OddsFormatTabs, OddsMarkets, type FightResult 
 import { hasOddsMarkets } from "../oddsLayout";
 import { biggestMoves } from "../oddsMovement";
 import { formatPrice } from "../methodOdds";
-import FightView from "./FightPage";
+import { pages } from "../pages";
+import { page } from "../loadPage";
 import { NAV_STEP, EventPlace, CardNavigation } from "../components/CardHeader";
 import { useShortcutNav } from "../shortcuts";
 import type { Matchup } from "../api";
@@ -32,6 +33,7 @@ import { CLOSE_BUTTON, CLOSE_ICON } from "../ui";
 import { betFightId } from "../parlay";
 import { cardSections } from "../cardSections";
 
+const FightView = page(pages.fight, module => module.default);
 const shell = PANEL;
 /** The source flags a tournament or TUF final the same way it flags a
  * championship bout. Only a belt gets the gold tag; a final says what it is. */
@@ -523,7 +525,7 @@ function CenterBlock({ fight, past, cancellation }: { fight: EventFight; past: b
           "KO/TKO · R1 · 2:54" would lose its tail to an ellipsis. */}
       {cancellation ? null : past ? (
         <div className="mt-1.5 max-w-full text-balance text-center text-[10px] font-medium leading-4 text-zinc-500" title={fight.method_details ?? result}>
-          {result || "Result"}
+          {result || (fight.f1.outcome == null && fight.f2.outcome == null ? "Result pending" : "Result")}
         </div>
       ) : expected ? (
         <div className="mt-1.5 max-w-full truncate text-center text-[10px] font-medium tabular-nums text-zinc-400" title="Approximate start in your time zone. Usually 30 minutes per bout (40 for five-round bouts), adjusted to fit before the next segment with a 10-minute transition. Rounded to 5 minutes; finishes and broadcast delays can change actual starts.">
@@ -961,7 +963,7 @@ function EventPane({ eventId, oddsMode, nav, home = false }: { eventId: string; 
   });
   const url = withRanking(`/api/events/${eventId}`, settings.rankingSource);
   const { data: event, loading, error } = useApi<EventDetail>(url,
-    data => data?.refreshing ? 5_000 : isFightDay(data?.date) ? 15_000 : data?.status !== "past" ? 5 * 60_000 : 0);
+    data => data?.refreshing ? 5_000 : isFightDay(data?.date) ? 15_000 : data?.status !== "past" || data.results_pending ? 5 * 60_000 : 0);
   const isLive = isFightDay(event?.date);
   const eventScroll = useRouteScrollRestoration<HTMLDivElement>("event:card", Boolean(event), eventId);
   // Any card still ahead of us counts down; a finished one has nothing left
@@ -974,7 +976,7 @@ function EventPane({ eventId, oddsMode, nav, home = false }: { eventId: string; 
     title: event?.name ?? "UFC Events & Fight Cards",
     description: eventDescription,
     path: home ? "/" : `/events/${eventId}`,
-    structuredData: event && !event.potential
+    structuredData: event && !event.potential && !event.results_pending
       ? {
           "@context": "https://schema.org",
           "@type": "SportsEvent",
@@ -1209,13 +1211,12 @@ export default function EventsPage() {
   const statModal = fightId ? <CareerStatModal fighters={openFight ? [openFight.f1, openFight.f2] : []} before={fightId.startsWith("potential-") ? undefined : fightId} /> : null;
   // "/" shows the tagged card (live, finished tonight, or next announced) and
   // keeps its address, so a bookmark or home-screen icon always opens what is
-  // on now; stepping to another card gives that card its own address. The
-  // card is chosen once per visit: a list refresh, or the post-event window
-  // closing, never swaps the card being read.
+  // on now. Paint a saved list immediately, but wait for a fresh list
+  // before pinning the card for this visit. Later polls leave it alone.
   const tagged = !eventId && !fightId && events?.length ? landingEvent(events)!.id : null;
-  const [landing, setLanding] = useState<{ key: string; id: string | null }>({ key: location.key, id: tagged });
+  const [landing, setLanding] = useState<{ key: string; id: string | null }>({ key: location.key, id: null });
   const landingKept = landing.key === location.key && landing.id != null && events?.some(event => event.id === landing.id);
-  if (tagged && !landingKept) setLanding({ key: location.key, id: tagged });
+  if (tagged && !landingKept && apiCache.isFresh("/api/events", 5_000)) setLanding({ key: location.key, id: tagged });
   const landingId = tagged && landingKept ? landing.id : tagged;
   const shownEventId = eventId ?? landingId;
   const selectedId = shownEventId ?? openFight?.event.id ?? fightEventIdHint ?? null;

@@ -7,12 +7,12 @@ import { cachedDivisionMedians, currentDivision } from "./division-medians.ts";
 import { decisionScores, roundOutcomes, roundStrikes } from "./fight-insights.ts";
 import { opposition } from "./opposition.ts";
 import { tapeHistory } from "./tape-history.ts";
-import { boutIsLive, eventStatus, fightIsComplete, fightIsUnderway, isFightDay, liveDetailDue } from "./live-state.ts";
+import { boutIsLive, eventStatus, fightIsComplete, fightIsUnderway, isFightDay, resultOverdue, liveDetailDue } from "./live-state.ts";
 import { ScoringStore, type ScoringFight } from "./scoring.ts";
 import { createScoringHandler, scoringOrigins } from "./scoring-http.ts";
 import { PredictionStore } from "./predictions.ts";
 import { createPredictionsHandler } from "./predictions-http.ts";
-import { betContext, betOpen, betsOpen, potentialBooking, cardPlaces, predictionContext, predictionFights } from "./predictions-data.ts";
+import { betContext, betOpen, betsOpen, potentialBooking, cardPlaces, eventFightIds, predictionContext, predictionFights } from "./predictions-data.ts";
 import { BetStore } from "./bets.ts";
 import { createBetsHandler } from "./bets-http.ts";
 import { createLeaderboards } from "./leaderboards.ts";
@@ -463,8 +463,8 @@ function currentBout() {
   const e = prepared(`SELECT * FROM events WHERE complete = 0
     AND date >= date('now', '-1 day') AND date <= date('now') ORDER BY date DESC LIMIT 1`).get() as EventRow | undefined;
   if (!e || !isFightDay(e.date)) return null;
-  const fights = prepared("SELECT * FROM fights WHERE event_id = ? ORDER BY ord ASC").all(e.id) as any[];
-  const bout = [...fights].reverse().find((f) => !fightIsComplete(f));
+  const fights = cardOrder(prepared("SELECT * FROM fights WHERE event_id = ?").all(e.id) as any[]);
+  const bout = fights.findLast(fightIsUnderway) ?? fights.findLast(f => !fightIsComplete(f));
   if (!bout) return null;
   const starts_at = estimatedStart(fights.map(scheduledBout), Number(bout.ord) || 0, segmentTimes(e));
   const completed = fights.filter(fightIsComplete).length;
@@ -486,13 +486,13 @@ function polymarketBout(): LiveBout | null {
   return { id: bout.id, date: event.date, f1: fighterNames(bout.f1_id, bout.f1_name), f2: fighterNames(bout.f2_id, bout.f2_name), underway: started };
 }
 
-function boutResult(id: string): FinishedBout | null {
-  const row = prepared(`SELECT id, event_id, ord, f1_name, f2_name, f1_outcome, f2_outcome, method, round, time FROM fights WHERE id = ?`).get(id) as (Omit<FinishedBout, "fight_number" | "total_fights"> & { event_id: string; ord: number }) | undefined;
+export function boutResult(id: string): FinishedBout | null {
+  const row = prepared(`SELECT id, event_id, f1_name, f2_name, f1_outcome, f2_outcome, method, round, time FROM fights WHERE id = ?`).get(id) as (Omit<FinishedBout, "fight_number" | "total_fights"> & { event_id: string }) | undefined;
   if (!row || !fightIsComplete(row)) return null;
-  const { event_id, ord, ...result } = row;
-  // Counted the way liveCard counts: the opener is 1, the main event last.
-  const place = prepared(`SELECT COUNT(*) AS total, SUM(ord >= ?) AS number FROM fights WHERE event_id = ?`).get(ord, event_id) as { total: number; number: number | null };
-  return { ...result, fight_number: place.number || null, total_fights: place.total || null };
+  const { event_id, ...result } = row;
+  const ids = eventFightIds(event_id) ?? [];
+  const index = ids.indexOf(id);
+  return { ...result, fight_number: index < 0 ? null : ids.length - index, total_fights: ids.length || null };
 }
 
 function liveCard(rankingType: RankingType): unknown | null {
@@ -578,9 +578,10 @@ async function getEvent(id: string, rankingType: RankingType): Promise<unknown |
   // A segment start is announced before the lineup is split. Until every
   // bout is placed, unknown bouts could change either broadcast window.
   const sectionsConfirmed = card.every((fight) => fight.segment != null);
-  const open = betsOpen(e.id);
+  const overdue = resultOverdue(e.date);
+  const open = e.complete || overdue ? new Set<string>() : betsOpen(e.id);
   const startsAt = (f: any): number | null =>
-    !sectionsConfirmed || fightIsComplete(f) || fightIsUnderway(f) ? null : estimatedStart(card, Number(f.ord) || 0, times);
+    overdue || !sectionsConfirmed || fightIsComplete(f) || fightIsUnderway(f) ? null : estimatedStart(card, Number(f.ord) || 0, times);
 
   return {
     id: e.id,
@@ -593,6 +594,7 @@ async function getEvent(id: string, rankingType: RankingType): Promise<unknown |
     broadcasters: (() => { try { return (e as any).broadcast_json ? JSON.parse((e as any).broadcast_json) : null; } catch { return null; } })(),
     status: eventStatus(e, nextEventDate()),
     results_updated_at: e.detail_fetched_at,
+    results_pending: overdue && (!e.complete || fights.some(f => !fightIsComplete(f))),
     live: isFightDay(e.date),
     schedule: cardSchedule(e),
     card_stats: summarizeCard(fights),
@@ -733,7 +735,10 @@ function fighterHistory(fighterId: string, includeOpponentForm = false): unknown
     const record = completeRecordBefore(index, id, date, ord);
     return record ? { ...record, text: recordText(record), verified: true } : null;
   };
-  return rows.reverse().map((f) => {
+  // Verified history may already include the result while the card awaits
+  // a fresh read. Never show the same pairing again as a future booking.
+  const now = Date.now();
+  return rows.reverse().filter(f => fightIsComplete(f) || !resultOverdue(f.event_date, now)).map((f) => {
     const isF1 = f.f1_id === fighterId;
     const opponentId = isF1 ? f.f2_id : f.f1_id;
     const opponentName = isF1 ? f.f2_name : f.f1_name;
@@ -1107,6 +1112,7 @@ async function getFight(id: string, rankingType: RankingType): Promise<unknown |
   const detail = media?.items.length && official?.type === "past"
     ? { ...official, media: { name: "MMA Decisions", url: media.sourceUrl, cards: media.items } } : official;
   const referee: string | null = detail?.methodInfo?.Referee || f.referee_assigned || null;
+  const pending = !potential && !fightIsComplete(f) && resultOverdue(f.event_date);
   return {
     id: f.id,
     event: { id: f.event_id, name: f.event_name, date: potential ? "" : f.event_date, location: f.event_location, location_slug: locationOfEvent(f.event_id), venue: venueOfEvent(f.event_id) },
@@ -1116,14 +1122,14 @@ async function getFight(id: string, rankingType: RankingType): Promise<unknown |
       judges: Array.isArray(detail?.judges) ? detail.judges.map((card: any) => officialSlug("judge", card?.judge)) : [],
     },
     refreshing,
-    status: fightIsComplete(f) ? "past" : "upcoming",
+    status: fightIsComplete(f) ? "past" : pending ? "pending" : "upcoming",
     // Completed picks remain readable from a profile. Upcoming fights only
     // advertise Predict while their card is inside the server's event horizon.
     potential: !!potential,
-    prediction_available: !potential && (fightIsComplete(f) || predictionContext(f.id)?.eventOpen !== false),
+    prediction_available: !pending && !potential && (fightIsComplete(f) || predictionContext(f.id)?.eventOpen !== false),
     // Its prices are offered for betting only while the server would take the bet.
     // A finished bout never takes one, so its whole card isn't read to say so.
-    bets_open: !fightIsComplete(f) && betOpen(f.id),
+    bets_open: !pending && !fightIsComplete(f) && betOpen(f.id),
     live: !potential && isFightDay(f.event_date),
     in_progress: !potential && fightInProgress(f),
     up_next: !potential && fightUpNext(f),

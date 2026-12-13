@@ -3,6 +3,7 @@ import { prepared } from "./db.ts";
 import { ufcFightExistsSql, currentRecord, hasUfcFight, recordText } from "./fighter-identity.ts";
 import { judgeProfile, officialsIndex, refereeProfile } from "./officials.ts";
 import { locationPage, venueBySlug, venueIndex, venuePage } from "./venues.ts";
+import { fightIsComplete, resultOverdue } from "./live-state.ts";
 import { cardOrder } from "./card-schedule.ts";
 
 /**
@@ -27,6 +28,7 @@ export type PageSeo = {
   noindex?: boolean;
   /** On "/": the card it opens (`landingEvent`), named on `<html data-landing>`. */
   landing?: string;
+  finishedFight?: boolean;
   /** Plain HTML placed in <noscript>: what the page is, with links onward. */
   summary?: string;
   /** With status 301: the page this address plainly means. */
@@ -166,7 +168,7 @@ function pageSeoFor(pathname: string): PageSeo {
       title: `${event.name} | ufc.sh`,
       description: `${event.name}${event.date ? ` on ${event.date}` : ""}: ${fights.length} matchups${headliner ? ` headlined by ${headliner}` : ""}, with odds${event.complete ? " and results" : ""}.${event.location ? ` ${event.location}.` : ""}`,
       canonical: `${SITE_URL}/events/${event.id}`,
-      structuredData: {
+      structuredData: !event.complete && resultOverdue(event.date) ? undefined : {
         "@context": "https://schema.org", "@type": "SportsEvent", name: event.name, startDate: event.date,
         eventStatus: event.complete ? "https://schema.org/EventCompleted" : "https://schema.org/EventScheduled",
         url: `${SITE_URL}/events/${event.id}`,
@@ -178,21 +180,23 @@ function pageSeoFor(pathname: string): PageSeo {
   if (parts[1] === "fights") {
     const fight = prepared(`
       SELECT f.id, f.f1_id, f.f2_id, f.f1_name, f.f2_name, f.weight_class, f.method, f.round, f.time, f.f1_outcome, f.f2_outcome,
-             e.id AS event_id, e.name AS event_name, e.date, e.location, e.complete
+             e.id AS event_id, e.name AS event_name, e.date, e.location
       FROM fights f JOIN events e ON e.id = f.event_id WHERE f.id = ?
     `).get(id) as any;
     if (!fight) return notFound();
+    const complete = fightIsComplete(fight);
     const name = `${fight.f1_name} vs ${fight.f2_name}`;
     const winner = fight.f1_outcome === "win" ? fight.f1_name : fight.f2_outcome === "win" ? fight.f2_name : null;
     const result = winner && fight.method ? ` ${winner} won by ${fight.method}${fight.round ? ` in round ${fight.round}` : ""}.` : "";
     return {
       ...DEFAULT,
+      finishedFight: complete,
       title: `${name} | ufc.sh`,
-      description: `${name} at ${fight.event_name}: ${fight.weight_class} odds, tale of the tape, fighter statistics${fight.complete ? " and result" : ""}.${result}`,
+      description: `${name} at ${fight.event_name}: ${fight.weight_class} odds, tale of the tape, fighter statistics${complete ? " and result" : ""}.${result}`,
       canonical: `${SITE_URL}/fights/${fight.id}`,
-      structuredData: {
+      structuredData: !complete && resultOverdue(fight.date) ? undefined : {
         "@context": "https://schema.org", "@type": "SportsEvent", name, sport: "Mixed Martial Arts", startDate: fight.date,
-        eventStatus: fight.complete ? "https://schema.org/EventCompleted" : "https://schema.org/EventScheduled",
+        eventStatus: complete ? "https://schema.org/EventCompleted" : "https://schema.org/EventScheduled",
         url: `${SITE_URL}/fights/${fight.id}`,
         competitor: [
           { "@type": "Person", name: fight.f1_name, ...(hasUfcFight(fight.f1_id) ? { url: `${SITE_URL}/fighters/${fight.f1_id}` } : {}) },
@@ -358,6 +362,7 @@ export function injectPageSeo(html: string, pathname: string, seo = pageSeo(path
     const json = JSON.stringify(seo.structuredData).replace(/</g, "\\u003c");
     result = result.replace("</head>", `    <script id="route-structured-data" type="application/ld+json">${json}</script>\n  </head>`);
   }
+  if (seo.finishedFight) result = result.replace("<html ", "<html data-finished-fight ");
   if (seo.landing && /^[a-f0-9]{16}$/.test(seo.landing)) result = result.replace(/<html([^>]*)>/, (_, attributes) => `<html${attributes} data-landing="${seo.landing}">`);
   if (seo.summary) result = result.replace(/<noscript>[\s\S]*?<\/noscript>/, () => `<noscript>${seo.summary}<p>ufc.sh needs JavaScript for its interactive cards, charts and odds.</p></noscript>`);
   return result;
