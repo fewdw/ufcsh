@@ -216,22 +216,17 @@ async function eventIndex(): Promise<Map<string, string[]>> {
 /** Event candidates are date-indexed, then verified against both exact fighter
  * identities after download. A wrong same-day candidate can therefore only
  * produce no data, never attach another matchup's price. */
-export async function findOddsEventPages(dateIso: string, cachedUrl?: string | null): Promise<string[]> {
-  let indexed: string[] = [];
-  try {
-    const events = await eventIndex();
-    // BestFightOdds sometimes records the UTC finish date while UFCStats uses
-    // the local card date. Exact fighter-pair verification remains the gate.
-    indexed = [dateIso, shiftDate(dateIso, -1), shiftDate(dateIso, 1)]
-      .flatMap((date) => events.get(date) ?? []);
-  } catch (err) {
-    if (!cachedUrl) throw err;
-  }
+export async function findOddsEventPages(dateIso: string): Promise<string[]> {
+  const events = await eventIndex();
+  // BestFightOdds sometimes records the UTC finish date while UFCStats uses
+  // the local card date. Exact fighter-pair verification remains the gate.
+  const indexed = [dateIso, shiftDate(dateIso, -1), shiftDate(dateIso, 1)]
+    .flatMap((date) => events.get(date) ?? []);
   // Other promotions share the date; UFC-named boards are tried first so the
   // caller can usually stop before downloading them.
   const isUfc = (url: string) => /\/events\/[^/]*ufc/i.test(url);
   indexed.sort((a, b) => Number(isUfc(b)) - Number(isUfc(a)));
-  return [...new Set([cachedUrl, ...indexed].filter((url): url is string => Boolean(url)))];
+  return [...new Set(indexed)];
 }
 
 async function findFighterPage(names: FighterNames): Promise<string | null> {
@@ -692,6 +687,29 @@ export function methodOddsForFight(
     return { ...found, f1: found.f2, f2: found.f1, moneylineKeys, moneyline, market };
   }
   return null;
+}
+
+const sportsbook = (price: MethodOddsPrice) => !/^(kalshi|polymarket)$/i.test(price.bookmaker);
+
+/** A book must quote both fighters. Never build a line from two unrelated
+ * one-sided offers, or from the exchanges mixed into the board. */
+export function sportsbookPrices(moneyline: BoardMatchup["moneyline"]) {
+  const paired = (one: MethodOddsPrice[], two: MethodOddsPrice[]) => one
+    .filter(price => sportsbook(price) && two.some(other => other.bookmaker === price.bookmaker))
+    .map(({ bookmaker, line }) => ({ bookmaker, line }));
+  const { f1, f2 } = moneyline ?? { f1: [], f2: [] };
+  return { f1: paired(f1, f2), f2: paired(f2, f1) };
+}
+
+/** Only offers visible now. Chart keys can outlive the last posted price. */
+export function postedProps(odds: ScrapedMethodOdds): ScrapedMethodOdds {
+  const posted = (quote: MethodOddsQuote) => {
+    const prices = quote.prices.filter(sportsbook);
+    return prices.length ? [{ label: quote.label, prices }] : [];
+  };
+  const side = (markets: MethodOddsSide) => Object.fromEntries(Object.entries(markets)
+    .flatMap(([method, quote]) => posted(quote).map(price => [method, price])));
+  return { sourceUrl: odds.sourceUrl, f1: side(odds.f1), f2: side(odds.f2), additional: odds.additional.flatMap(posted) };
 }
 
 /** Opening and closing mean moneyline for both corners, or null if the

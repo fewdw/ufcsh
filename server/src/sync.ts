@@ -5,7 +5,7 @@ import { isFightDay, resultOverdue, LIVE_EVENT_INTERVAL, liveDetailDue, fightIsC
 import { verifiedReplacementAnnouncement, verifiedReplacementIdentity } from "./replacement-announcements.ts";
 import { db, getMeta, metaAgeMs, setMeta, touchMeta } from "./db.ts";
 import { HttpRateLimitError } from "./http.ts";
-import { isTransientUpstream, outageReport, recordSyncError } from "./sync-status.ts";
+import { FIGHT_WEEK_ODDS_MS, isTransientUpstream, outageReport, recordSyncError } from "./sync-status.ts";
 export { isTransientUpstream };
 import { daysBetween, firstLastName, log, normName, todayIso } from "./util.ts";
 import {
@@ -27,6 +27,8 @@ import {
   methodOddsForFight,
   fetchMeanMoneyline,
   rangeMiddle,
+  postedProps,
+  sportsbookPrices,
   resolveMeanPrices,
   scrapeEventMethodOdds,
   scrapeFighterOddsHistory,
@@ -1265,7 +1267,12 @@ function flippedOpen(open: string | null | undefined, close: string | null | und
   return from != null && to != null && Math.abs(from - to) >= 0.4;
 }
 
-export async function syncOddsForFight(fight: { id: string; f1_id?: string | null; f2_id?: string | null; f1_name: string; f2_name: string; date: string }): Promise<boolean> {
+export async function syncOddsForFight(fight: { id: string; f1_id?: string | null; f2_id?: string | null; f1_name: string; f2_name: string; date: string }, fallbackSince?: number): Promise<boolean> {
+  // A later board pass can overtake a long fighter-page sweep. Check before
+  // spending a request and again before replacing a newer book price.
+  const newerLine = () => fallbackSince != null && db.prepare(`SELECT 1 FROM odds WHERE fight_id = ? AND fetched_at >= ?
+    AND f1_close IS NOT NULL AND source_url NOT LIKE 'https://kalshi.com/%'`).get(fight.id, fallbackSince);
+  if (newerLine()) return false;
   const prior = db.prepare("SELECT source_url FROM odds WHERE fight_id = ?").get(fight.id) as
     { source_url: string | null } | undefined;
   const scraped = await scrapeOdds(
@@ -1275,6 +1282,7 @@ export async function syncOddsForFight(fight: { id: string; f1_id?: string | nul
     // The fighter page that last held the bout; a FightOdds.io line has none.
     prior?.source_url?.startsWith("https://www.bestfightodds.com/fighters/") ? prior.source_url : null,
   );
+  if (newerLine()) return false;
   // Record the look either way. A row with no prices is invisible everywhere
   // else (every reader requires a closing line), so this only dates the check.
   db.prepare(`
@@ -1355,21 +1363,12 @@ export async function syncMethodOddsForEvent(eventId: string, onlyFightId?: stri
   const fights = (db.prepare("SELECT id, f1_id, f2_id, f1_name, f2_name FROM fights WHERE event_id = ?")
     .all(eventId) as MethodOddsFight[])
     .filter((fight) => !onlyFightId || fight.id === onlyFightId);
-  let candidates: string[];
-  try {
-    candidates = await findOddsEventPages(event.date, event.bfo_url);
-  } catch (err) {
-    log(`method odds event lookup failed [${eventId}]:`, String(err));
-    return { events: 0, fights: 0, failed: 1 };
-  }
-
   // Split cards and alternate names put one card on several same-day boards.
   const found = new Map<string, { fight: MethodOddsFight; odds: BoardMatchup }>();
   const boardsRead: { url: string; board: Awaited<ReturnType<typeof scrapeEventMethodOdds>> }[] = [];
   let matchedUrl: string | null = null;
   let failed = 0;
-  for (const sourceUrl of candidates) {
-    if (found.size === fights.length) break;
+  const readBoard = async (sourceUrl: string) => {
     let board: Awaited<ReturnType<typeof scrapeEventMethodOdds>>;
     try {
       board = await scrapeEventMethodOdds(sourceUrl);
@@ -1381,7 +1380,7 @@ export async function syncMethodOddsForEvent(eventId: string, onlyFightId?: stri
       if (err instanceof BoardMarkupError && outageReport(`bfo_board_markup ${sourceUrl}`, err)) recordSyncError("bfo_board_markup", err);
       log(`method odds scrape failed [${sourceUrl}]:`, String(err));
       failed++;
-      continue;
+      return;
     }
     let matched = 0;
     for (const fight of fights) {
@@ -1396,6 +1395,24 @@ export async function syncMethodOddsForEvent(eventId: string, onlyFightId?: stri
     // A board that matched any of our bouts is this card's, and every priced
     // bout on it should be one of ours.
     if (matched) boardsRead.push({ url: sourceUrl, board });
+  };
+  // A known board usually covers the card. Only wait for the front page
+  // and sitemap when there are still bouts to find.
+  if (event.bfo_url && fights.length) await readBoard(event.bfo_url);
+  if (found.size < fights.length) {
+    let candidates: string[];
+    try {
+      candidates = await findOddsEventPages(event.date);
+    } catch (err) {
+      log(`method odds event lookup failed [${eventId}]:`, String(err));
+      if (!boardsRead.length) return { events: 0, fights: 0, failed: 1 };
+      failed++;
+      candidates = [];
+    }
+    for (const sourceUrl of candidates) {
+      if (found.size === fights.length) break;
+      if (sourceUrl !== event.bfo_url) await readBoard(sourceUrl);
+    }
   }
   if (!onlyFightId && !event.complete && (boardsRead.length || !failed)) {
     const names = fights.map((fight) => [oddsNames(fight.f1_id, fight.f1_name), oddsNames(fight.f2_id, fight.f2_name)] as const);
@@ -1415,7 +1432,8 @@ export async function syncMethodOddsForEvent(eventId: string, onlyFightId?: stri
   // minutes) are fresher than this board, and once the card is over its last
   // read before the bell is the close.
   const fightOddsProps = db.prepare("SELECT 1 FROM method_odds WHERE fight_id = ? AND source_url LIKE 'https://fightodds.io/%' AND (? = 1 OR fetched_at > ?)");
-  const current = db.prepare("SELECT f1_id, f2_id FROM fights WHERE id = ? AND event_id = ?");
+  const current = db.prepare(`SELECT f.f1_id, f.f2_id FROM fights f JOIN events e ON f.event_id = e.id
+    WHERE f.id = ? AND e.id = ? AND e.complete = ${event.complete ? 1 : 0}`);
   const upsert = db.prepare(`
     INSERT INTO method_odds (fight_id, markets_json, source_url, final, fetched_at)
     VALUES (?, ?, ?, ?, ?)
@@ -1463,62 +1481,30 @@ export async function syncMethodOddsForEvent(eventId: string, onlyFightId?: stri
   // Each sportsbook's own price beside the line, for the best one on offer.
   // The prediction markets on the board are left out: Kalshi has its own read.
   const writeBooks = db.prepare("UPDATE odds SET books_json = ? WHERE fight_id = ?");
-  const sportsbooks = (prices: { bookmaker: string; line: string }[]) =>
-    prices.filter((price) => !/^(kalshi|polymarket)$/i.test(price.bookmaker)).map(({ bookmaker, line }) => ({ bookmaker, line }));
-  // Read again per bout: the chart and prop requests below can outlast a bell.
   const frozenNowIfOpen = () => event.complete ? new Set<string>() : frozenNow();
+  const openings: { fight: MethodOddsFight; keys: NonNullable<BoardMatchup["moneylineKeys"]>; replace: boolean }[] = [];
   let stored = 0;
   for (const { fight, odds } of found.values()) {
     // A bout on or over keeps the line and props it had at the bell.
     if (frozenNowIfOpen().has(fight.id)) continue;
-    if (!event.complete && odds.moneyline && !freshFightOddsLine.get(fight.id, Date.now() - 30 * 60_000)) {
-      // The sportsbooks' range, from books pricing both sides: a bout only the
-      // board's prediction markets price is left to Kalshi's own read, so a
-      // book line is never an exchange's.
-      const books = { f1: sportsbooks(odds.moneyline.f1), f2: sportsbooks(odds.moneyline.f2) };
-      const f1Close = books.f1.length && books.f2.length ? rangeMiddle(books.f1.map((price) => price.line)) : null;
-      const f2Close = books.f1.length && books.f2.length ? rangeMiddle(books.f2.map((price) => price.line)) : null;
+    if (!event.complete) {
       const now = current.get(fight.id, eventId) as { f1_id: string; f2_id: string } | undefined;
       const reversed = now?.f1_id === fight.f2_id && now?.f2_id === fight.f1_id && fight.f1_id !== fight.f2_id;
-      if (now && f1Close && f2Close && consistentMoneyline(f1Close, f2Close) && (reversed || (now.f1_id === fight.f1_id && now.f2_id === fight.f2_id))) {
-        const [a, b] = reversed ? [f2Close, f1Close] : [f1Close, f2Close];
-        boardLine.run(fight.id, a, b, odds.sourceUrl, Date.now(), Date.now());
-      }
-      if (odds.moneylineKeys && missingOpen.get(fight.id) && Date.now() - (openTried.get(fight.id) ?? 0) > HOUR) {
-        openTried.set(fight.id, Date.now());
-        try {
-          if (!onlyFightId) await yieldToOpenedFights();
-          const prices = await fetchMeanMoneyline(odds.moneylineKeys);
-          const after = current.get(fight.id, eventId) as { f1_id: string; f2_id: string } | undefined;
-          const turned = after?.f1_id === fight.f2_id && after?.f2_id === fight.f1_id && fight.f1_id !== fight.f2_id;
-          if (prices && after && (turned || (after.f1_id === fight.f1_id && after.f2_id === fight.f2_id))) {
-            const [a, b] = turned ? [prices.f2, prices.f1] : [prices.f1, prices.f2];
-            fillOpen.run(a.open, b.open, fight.id);
-          }
-        } catch (err) {
-          log(`mean opening line failed [${fight.id}]:`, String(err));
+      if (!now || (!reversed && (now.f1_id !== fight.f1_id || now.f2_id !== fight.f2_id))) continue;
+      const books = sportsbookPrices(odds.moneyline);
+      const a = rangeMiddle(books.f1.map(price => price.line));
+      const b = rangeMiddle(books.f2.map(price => price.line));
+      const at = Date.now();
+      if (a && b && consistentMoneyline(a, b) && !freshFightOddsLine.get(fight.id, at - 30 * 60_000)) {
+        boardLine.run(fight.id, reversed ? b : a, reversed ? a : b, odds.sourceUrl, at, at);
+        if (odds.moneylineKeys && missingOpen.get(fight.id) && at - (openTried.get(fight.id) ?? 0) > HOUR) {
+          openings.push({ fight, keys: odds.moneylineKeys, replace: false });
         }
       }
+      writeBooks.run(books.f1.length ? JSON.stringify({ f1_id: fight.f1_id, f2_id: fight.f2_id, at, ...books }) : null, fight.id);
     }
-    // After the line, so the bout's row is there to hold them; a read with no
-    // book pricing both sides leaves no offer standing.
-    if (!event.complete && !frozenNowIfOpen().has(fight.id)) {
-      const books = { f1: sportsbooks(odds.moneyline?.f1 ?? []), f2: sportsbooks(odds.moneyline?.f2 ?? []) };
-      writeBooks.run(books.f1.length && books.f2.length ? JSON.stringify({ f1_id: fight.f1_id, f2_id: fight.f2_id, at: Date.now(), ...books }) : null, fight.id);
-    }
-    if (odds.moneylineKeys && !missingMoneyline.get(fight.id) && storedOpenFlipped(fight.id)) {
-      try {
-        const prices = await fetchMeanMoneyline(odds.moneylineKeys);
-        const now = current.get(fight.id, eventId) as { f1_id: string; f2_id: string } | undefined;
-        const reversed = now?.f1_id === fight.f2_id && now?.f2_id === fight.f1_id && fight.f1_id !== fight.f2_id;
-        if (prices && now && (reversed || (now.f1_id === fight.f1_id && now.f2_id === fight.f2_id))) {
-          const [a, b] = reversed ? [prices.f2, prices.f1] : [prices.f1, prices.f2];
-          replaceOpen.run(a.open, b.open, fight.id);
-        }
-      } catch (err) {
-        log(`mean opening line failed [${fight.id}]:`, String(err));
-        failed++;
-      }
+    if (odds.moneylineKeys && !missingOpen.get(fight.id) && storedOpenFlipped(fight.id)) {
+      openings.push({ fight, keys: odds.moneylineKeys, replace: true });
     }
     if (event.complete && odds.moneylineKeys && missingMoneyline.get(fight.id)) {
       try {
@@ -1540,7 +1526,9 @@ export async function syncMethodOddsForEvent(eventId: string, onlyFightId?: stri
     if (fightOddsProps.get(fight.id, event.complete, Date.now() - HOUR)) continue;
     let resolved: ScrapedMethodOdds;
     try {
-      resolved = await resolveMeanPrices(odds, onlyFightId ? undefined : yieldToOpenedFights);
+      // An empty cell can have an old chart. Only the archive uses those
+      // closes. Current offers come straight from the board.
+      resolved = event.complete ? await resolveMeanPrices(odds, onlyFightId ? undefined : yieldToOpenedFights) : postedProps(odds);
     } catch (err) {
       log(`method odds mean prices failed [${fight.id}]:`, String(err));
       failed++;
@@ -1571,10 +1559,32 @@ export async function syncMethodOddsForEvent(eventId: string, onlyFightId?: stri
     stored++;
   }
 
+  // Publish the entire card before the two chart requests per missing
+  // opener. Recheck the bell and both identities after each network wait.
+  for (const { fight, keys, replace } of openings) {
+    if (frozenNowIfOpen().has(fight.id)) continue;
+    try {
+      if (!onlyFightId) await yieldToOpenedFights();
+      if (!replace) openTried.set(fight.id, Date.now());
+      const prices = await fetchMeanMoneyline(keys);
+      const now = current.get(fight.id, eventId) as { f1_id: string; f2_id: string } | undefined;
+      if (!prices || !now || frozenNowIfOpen().has(fight.id)) continue;
+      const reversed = now.f1_id === fight.f2_id && now.f2_id === fight.f1_id && fight.f1_id !== fight.f2_id;
+      if (!reversed && (now.f1_id !== fight.f1_id || now.f2_id !== fight.f2_id)) continue;
+      const [a, b] = reversed ? [prices.f2, prices.f1] : [prices.f1, prices.f2];
+      if (!replace) fillOpen.run(a.open, b.open, fight.id);
+      else if (storedOpenFlipped(fight.id)) replaceOpen.run(a.open, b.open, fight.id);
+    } catch (err) {
+      log(`mean opening line failed [${fight.id}]:`, String(err));
+      if (replace) failed++;
+    }
+  }
+
   // Every board read and the card found: a bout no longer on any of them has
   // no sportsbook offer standing.
   if (!onlyFightId && !event.complete && boardsRead.length && !failed) {
-    for (const fight of fights) if (!found.has(fight.id)) writeBooks.run(null, fight.id);
+    const frozen = frozenNowIfOpen();
+    for (const fight of fights) if (!found.has(fight.id) && !frozen.has(fight.id)) writeBooks.run(null, fight.id);
   }
   if (!onlyFightId) {
     db.prepare("UPDATE events SET bfo_url = COALESCE(?, bfo_url), bfo_checked_at = ? WHERE id = ?")
@@ -1639,18 +1649,17 @@ export async function syncMethodOddsBackfill(limitEvents = 20): Promise<MethodOd
 }
 
 export async function syncUpcomingMethodOdds(limitEvents = 12): Promise<MethodOddsSyncResult> {
-  // A card's board carries its moneylines and props in one request: every five
-  // minutes on fight day, every fifteen in fight week, and further out hourly
-  // while FightOdds.io's props have stopped (six-hourly while they run).
+  // One board carries the whole card's moneylines and props. Further out,
+  // check hourly while FightOdds.io is unavailable, otherwise every six hours.
   const now = Date.now();
   const later = metaAgeMs("fightodds_props_at") > HOUR ? HOUR : 6 * HOUR;
   const targets = db.prepare(`
     SELECT id FROM events
     WHERE complete = 0 AND date >= date('now', '-1 day')
-      AND (bfo_checked_at IS NULL OR bfo_checked_at < CASE
-        WHEN date <= date('now') THEN ? WHEN date <= date('now', '+7 days') THEN ? ELSE ? END)
+      AND EXISTS (SELECT 1 FROM fights f WHERE f.event_id = events.id AND f.f1_outcome IS NULL AND f.f2_outcome IS NULL)
+      AND (bfo_checked_at IS NULL OR bfo_checked_at <= CASE WHEN date <= date('now', '+7 days') THEN ? ELSE ? END)
     ORDER BY date ASC LIMIT ?
-  `).all(now - 5 * 60_000, now - 15 * 60_000, now - later, limitEvents) as { id: string }[];
+  `).all(now - FIGHT_WEEK_ODDS_MS, now - later, limitEvents) as { id: string }[];
   const total = { events: 0, fights: 0, failed: 0 };
   for (const target of targets) {
     const result = await syncMethodOddsForEvent(target.id);
@@ -1671,6 +1680,7 @@ export async function syncUpcomingOdds(
     JOIN events e ON e.id = f.event_id
     LEFT JOIN odds o ON o.fight_id = f.id
     WHERE e.complete = 0 AND e.date >= date('now', '-1 day')
+      AND f.f1_outcome IS NULL AND f.f2_outcome IS NULL
       AND (? = 1
         -- FightOdds.io reads its lines every five minutes; one it hasn't read
         -- in half an hour has stopped, and this source takes over.
@@ -1686,10 +1696,10 @@ export async function syncUpcomingOdds(
   let stored = 0;
   let failed = 0;
   for (const fight of targets) {
-    // Read per bout: a pass of many pages can outlast a bell.
+    // Read per bout: a pass of many pages can outlast a bell or a board refresh.
     if (frozenNow().has(fight.id)) continue;
     try {
-      if (await syncOddsForFight(fight)) stored++;
+      if (await syncOddsForFight(fight, force ? undefined : now)) stored++;
     } catch (err) {
       failed++;
       log(`SYNC ERROR [odds ${fight.f1_name} vs ${fight.f2_name}]:`, String(err));
@@ -2429,11 +2439,7 @@ export async function tick(): Promise<void> {
     // Broadcast crews come from a short-lived feed, read alongside the tick.
     void guarded("event_crew", () => syncCrew());
 
-    // 8. Odds: FightOdds.io's boards every five minutes (props every thirty),
-    //    alongside the tick; BestFightOdds's fighter pages for any bout without
-    //    a line fetched in the last 6h (fetched_at); then each card's
-    //    BestFightOdds board, every five minutes on fight day and fifteen in
-    //    fight week, for its moneylines and props.
+    // 8. FightOdds.io's boards every five minutes (props every thirty).
     if (!fightOddsRunning && metaAgeMs("fightodds_tried_at") > 5 * 60_000) {
       fightOddsRunning = true;
       touchMeta("fightodds_tried_at");
@@ -2453,8 +2459,6 @@ export async function tick(): Promise<void> {
         }
       }).finally(() => { fightOddsRunning = false; });
     }
-    await guarded("upcoming_odds", async () => { await syncUpcomingOdds(); });
-    await guarded("upcoming_method_odds", async () => { await syncUpcomingMethodOdds(); });
     if (metaAgeMs("kalshi_odds_at") > 5 * 60_000) {
       touchMeta("kalshi_odds_at");
       if (!kalshiRunning) {
@@ -2527,8 +2531,29 @@ export async function tick(): Promise<void> {
   }
 }
 
+// The full tick and a pass over individual fighter pages can each take
+// minutes. Keep the boards on their own clock with one pass of each kind
+// at a time. Select fallback pages only after storing the board prices.
+let boardsRunning = false;
+let fighterPagesRunning = false;
+async function refreshUpcomingBooks(): Promise<void> {
+  if (boardsRunning) return;
+  boardsRunning = true;
+  try {
+    await guarded("upcoming_method_odds", () => syncUpcomingMethodOdds());
+    if (!fighterPagesRunning) {
+      fighterPagesRunning = true;
+      void guarded("upcoming_odds", () => syncUpcomingOdds()).finally(() => { fighterPagesRunning = false; });
+    }
+  } finally {
+    boardsRunning = false;
+  }
+}
+
 export function startScheduler(): void {
   startPotentialMatchupSync();
+  void refreshUpcomingBooks();
+  setInterval(() => void refreshUpcomingBooks(), 60_000);
   void syncLiveEvents();
   setInterval(() => void syncLiveEvents().catch(err => log("live refresh failed:", String(err))), 10_000);
   // Verdict MMA round cards and community scorecards, on their own clock so a

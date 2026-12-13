@@ -168,9 +168,9 @@ test("an upcoming card's board sets each bout's line on its own fighters, fills 
   db.prepare("UPDATE fights SET f1_id = f2_id, f2_id = f1_id, f1_name = f2_name, f2_name = f1_name WHERE id = ?").run(live);
   assert.deepEqual((await served()).f1.map((price: { line: string }) => price.line), ["+132", "+150"]);
   db.prepare("UPDATE fights SET f1_id = f2_id, f2_id = f1_id, f1_name = f2_name, f2_name = f1_name WHERE id = ?").run(live);
-  // In fight week the board is read every 15 minutes: books three hours old are no offer.
+  // In fight week the board is read every five minutes: books twenty minutes old are no offer.
   const booksRow = db.prepare("SELECT books_json FROM odds WHERE fight_id = ?").get(live) as { books_json: string };
-  db.prepare("UPDATE odds SET books_json = json_set(books_json, '$.at', ?) WHERE fight_id = ?").run(Date.now() - 3 * 3_600_000, live);
+  db.prepare("UPDATE odds SET books_json = json_set(books_json, '$.at', ?) WHERE fight_id = ?").run(Date.now() - 20 * 60_000, live);
   assert.equal(await served(), undefined);
   db.prepare("UPDATE odds SET books_json = ? WHERE fight_id = ?").run(booksRow.books_json, live);
   assert.deepEqual(line(over), { f1_open: "-280", f1_close: "-300", f2_open: "+230", f2_close: "+250", source_url: "https://www.bestfightodds.com/fighters/first-one-1" });
@@ -298,4 +298,41 @@ test("Kalshi prices a bout no book has, on its own fighters, never replaces a bo
   db.prepare("UPDATE events SET date=date('now','-2 days') WHERE id=?").run(eventId);
   assert.ok(!unmatchedSourceBouts().items.some(item => item.subtitle?.startsWith("UFC Kalshi fixture")),
     "an overdue card needs results, not a fight-week odds alert");
+});
+
+test("a known card publishes every current price before looking up opens, even when a chart fails", async t => {
+  const eventId = "face0000000000d1", one = "face0000000000d2", two = "face0000000000d3";
+  const url = "https://www.bestfightodds.com/events/ufc-board-fixture-9200";
+  const unmatched = getMeta("odds_unmatched");
+  t.after(() => {
+    setMeta("odds_unmatched", unmatched ?? "{}");
+    db.prepare("DELETE FROM odds WHERE fight_id IN (?, ?)").run(one, two);
+    db.prepare("DELETE FROM method_odds WHERE fight_id IN (?, ?)").run(one, two);
+    db.prepare("DELETE FROM fights WHERE event_id = ?").run(eventId);
+    db.prepare("DELETE FROM events WHERE id = ?").run(eventId);
+  });
+  db.prepare("INSERT INTO events (id, name, date, complete, bfo_url) VALUES (?, 'UFC fixture', date('now'), 0, ?)").run(eventId, url);
+  const add = db.prepare(`INSERT INTO fights (id, event_id, ord, weight_class, f1_id, f2_id, f1_name, f2_name)
+    VALUES (?, ?, ?, 'Lightweight', ?, ?, ?, ?)`);
+  add.run(one, eventId, 0, "a1", "a2", "Jiri Prochazka", "Navajo Stirling");
+  add.run(two, eventId, 1, "b1", "b2", "First Example", "Second Test");
+  const html = board("fighters");
+  const rows = html.slice(html.indexOf("<tbody>") + 7, html.indexOf("</tbody>"));
+  const extra = rows.replaceAll("45574", "45575").replaceAll("Prochazka", "Example").replace("Jiri Example", "First Example")
+    .replace("Navajo Stirling", "Second Test");
+  const empty = '<tr class="pr"><th scope="row">Prochazka wins by submission</th><td class="but-sip" data-li="[1,45574,9,1]"></td></tr>';
+  const requests: string[] = [];
+  let atFirstChart: unknown;
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    const request = String(input);
+    requests.push(request);
+    if (request === url) return new Response(html.replace("</tbody>", empty + extra + "</tbody>"));
+    atFirstChart ??= db.prepare(`SELECT o.f1_close, json_extract(m.markets_json, '$.f1.ko.prices[0].line') AS ko
+      FROM odds o JOIN method_odds m ON m.fight_id = o.fight_id WHERE o.fight_id IN (?, ?)`).all(one, two)
+      .map(row => [row.f1_close, row.ko]);
+    return new Response("unreadable chart");
+  });
+  await syncMethodOddsForEvent(eventId);
+  assert.deepEqual(atFirstChart, [["+132", "+250"], ["+132", "+250"]]);
+  assert.deepEqual(requests, [url, "https://www.bestfightodds.com/api/ggd?m=45574&p=1", "https://www.bestfightodds.com/api/ggd?m=45575&p=1"]);
 });

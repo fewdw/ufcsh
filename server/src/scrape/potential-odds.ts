@@ -1,7 +1,7 @@
 import * as cheerio from "cheerio";
 import { fetchHtml } from "../http.ts";
 import { cleanText } from "../util.ts";
-import { boardMatchupId, boardRows, parseEventMethodOddsHtml, type ScrapedMethodOdds } from "./odds.ts";
+import { boardMatchupId, boardRows, parseEventMethodOddsHtml, postedProps, type ScrapedMethodOdds } from "./odds.ts";
 import type { FightOddsBout } from "./fightodds.ts";
 
 export type PotentialBout = FightOddsBout & { markets?: ScrapedMethodOdds };
@@ -41,10 +41,8 @@ export function parsePotentialOdds(html: string, sourceUrl = BFO_FUTURE_URL): Po
     const one = prices(first, id, 1), two = prices(second, id, 2);
     const quotes = [...one].flatMap(([book, a]) => two.has(book) ? [{ now: [a, two.get(book)!] as [number, number], open: [null, null] as [null, null] }] : []);
     const methodsForPair = methods.find(row => row.f1Name === f1.name && row.f2Name === f2.name);
-    const pricedMethods = (side: ScrapedMethodOdds["f1"]) => Object.fromEntries(Object.entries(side).filter(([, quote]) => quote.prices.length));
     bouts.push({ slug: `bfo-${id}`, url: sourceUrl, propCount: 0, f1, f2, quotes,
-      ...(methodsForPair ? { markets: { f1: pricedMethods(methodsForPair.f1), f2: pricedMethods(methodsForPair.f2),
-        additional: methodsForPair.additional.filter(quote => quote.prices.length), sourceUrl } } : {}),
+      ...(methodsForPair ? { markets: postedProps(methodsForPair) } : {}),
     });
   }
   return bouts;
