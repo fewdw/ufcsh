@@ -1,7 +1,7 @@
 import type { CareerTotals } from "./careerMetrics";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { RequestCache } from "./requestCache";
-import { readSnapshot, writeSnapshot } from "./snapshots";
+import { RequestCache, type ApiSnapshot } from "./requestCache";
+import { readSnapshot, removeSnapshot, writeSnapshot } from "./snapshots";
 import { PollCoordinator } from "./polling";
 
 // ---------------------------------------------------------------------------
@@ -318,6 +318,7 @@ export type EventDetail = {
   status: "past" | "current" | "next" | "future";
   live?: boolean;
   results_updated_at?: number | null;
+  results_pending?: boolean;
   schedule?: CardSchedule;
   card_stats: CardStats;
   /** When this card's prices last reached the local database. */
@@ -471,7 +472,7 @@ export type Matchup = {
   event: { id: string; name: string; date: string; location: string; location_slug?: string | null; venue?: VenueRef | null };
   /** Profile addresses for the named officials; judges in scorecard order. */
   officials?: { referee: (OfficialRef & { assigned: boolean }) | null; judges: (string | null)[] };
-  status: "past" | "upcoming";
+  status: "past" | "upcoming" | "pending";
   /** False when an upcoming card is outside the three-event prediction horizon. */
   prediction_available?: boolean;
   live?: boolean;
@@ -1053,12 +1054,16 @@ function preloaded(url: string): Promise<Response | null> | null {
 export const apiCache = new RequestCache(150, (input, init) => {
   const early = typeof input === "string" ? preloaded(input) : null;
   return early ? early.then(response => response ?? fetch(input, init)) : fetch(input, init);
-}, { read: readSnapshot, write: writeSnapshot });
+}, {
+  read: url => url === "/api/live" ? null : readSnapshot(url),
+  write: (url, text) => { if (url !== "/api/live") writeSnapshot(url, text); },
+  remove: removeSnapshot,
+});
 const polling = new PollCoordinator(async url => {
   await apiCache.load(url, 5_000);
   return !apiCache.read(url).error;
 });
-const IDLE = { data: null, loading: false, refreshing: false, error: false };
+const IDLE: ApiSnapshot = { data: null, loading: false, refreshing: false, error: false };
 
 /**
  * Warm a request the reader is about to make. A matchup opened cold replaces

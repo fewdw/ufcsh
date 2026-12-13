@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { db, getMeta, setMeta } from "./db.ts";
-import { storeEventDetail } from "./sync.ts";
+import { overdueCards, storeEventDetail } from "./sync.ts";
 import { cancelledBoutsOf, cardCancellations, movedTo } from "./cancelled-bouts.ts";
 import type { ScrapedEventDetail } from "./scrape/ufcstats.ts";
 
@@ -73,7 +73,11 @@ test("new, removed and changed bookings refresh sections immediately; unchanged 
   checked();
   store([bout(fightId, 0, f2, f1)]);
   assert.equal(checkTime(), 123, "swapping corners is the same pairing");
+  db.prepare("UPDATE fights SET detail_json = ?, detail_fetched_at = 123, f1_weight_miss = '2 lb', f1_notice = '8 days', verdict_picks_json = '{}' WHERE id = ?")
+    .run(JSON.stringify({ type: "future", taleOfTape: [{ label: "Reach", f1: "77", f2: "74" }] }), fightId);
   store([bout(fightId, 0, f1, replacement)]);
+  const evidence = db.prepare("SELECT detail_json, detail_fetched_at, f1_weight_miss, f1_notice, verdict_picks_json FROM fights WHERE id = ?").get(fightId)!;
+  assert.deepEqual(Object.values(evidence), [null, null, null, null, null], "the new pairing needs its own evidence");
   assert.equal(checkTime(), null);
   const fight = db.prepare("SELECT segment, card_pos, scheduled_rounds, referee_assigned FROM fights WHERE id = ?").get(fightId)!;
   assert.deepEqual(Object.values(fight), [null, null, null, null], "a replacement cannot inherit the old booking's placement");
@@ -495,4 +499,14 @@ test("a suspect page read again stays held for its six hours, though the bouts i
   clock += 6 * 60 * 60_000;
   store(bout(1), bout(5), bout(6));
   assert.equal(count(), 3);
+});
+
+test("overdue cards survive the live window without crowding out older retries", () => {
+  const now = Date.parse("2026-09-06T02:00Z");
+  const card = { id: "missed", name: "Missed", complete: 0, date: "2026-09-04", detail_fetched_at: now - 3_600_000 };
+  const cards = [card, { ...card, id: "live", date: "2026-09-05" },
+    { ...card, id: "done", complete: 1 }, { ...card, id: "unread", detail_fetched_at: null },
+    { ...card, id: "fresh", detail_fetched_at: now - 60_000 },
+    { ...card, id: "older", detail_fetched_at: 1 }];
+  assert.deepEqual(overdueCards(cards, now).map(e => e.id), ["older", "missed"]);
 });

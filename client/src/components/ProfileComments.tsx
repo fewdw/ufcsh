@@ -1,31 +1,20 @@
+import { commentsList } from "../profileLists";
 import { useAuth } from "../auth";
 import { ArrowBigUp } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { commentLink, type ProfileComment, type ProfileCommentSort, type ProfileComments as CommentsData } from "../discussion";
+import { commentLink, type ProfileComment, type ProfileCommentSort } from "../discussion";
 import type { ScorerIdentity } from "../scoring";
 import { exactTime, relativeAge } from "../format";
 import { oneOf, readPreference, writePreference } from "../preferences";
 import { ConfirmRemove, RemoveX } from "./ConfirmRemove";
 import { PANEL_SHELL, PanelHeading } from "./FightStats";
 import { segmentedGroup, segmentedIdle, segmentedSelected, segmentedOption } from "./segmented";
-import { fetchPage, LIST_META, CLEAR_REMOVE, LIST_ROW, LoadMore, useInfiniteList, type ListSource } from "./InfiniteList";
+import { useInfiniteList } from "../useInfiniteList";
+import { LIST_META, CLEAR_REMOVE, LIST_ROW, LoadMore } from "./InfiniteList";
 
 /** Everything a fan has said in fight discussions, newest first. Listed to
  *  others only once they have chosen to show it; always to themselves. */
-/** A fan's comments. The owner's own list is read with their token (it may
- *  be private), so only the public one is kept across a reload. */
-export const commentsList = (handle: string, sort: ProfileCommentSort, getToken: (() => Promise<string | null>) | null): ListSource<CommentsData> => ({
-  key: `/api/profiles/${encodeURIComponent(handle)}/comments?sort=${sort}${getToken ? "&as=owner" : ""}`,
-  saved: !getToken,
-  load: async offset => {
-    // The owner's token is what lets them read a list they keep private.
-    const token = getToken ? await getToken().catch(() => null) : null;
-    return fetchPage<CommentsData>(`/api/profiles/${encodeURIComponent(handle)}/comments?sort=${sort}&offset=${offset}`,
-      { headers: token ? { Authorization: `Bearer ${token}` } : {} }, "Comments could not be loaded.");
-  },
-});
-
 export default function ProfileComments({ handle, mine, visible, visibilityControl }: {
   handle: string; mine: boolean; visible: boolean;
   /** The owner's switch for showing this list to others. */

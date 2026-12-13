@@ -16,8 +16,10 @@ import RequestNotice from "../components/RequestNotice";
 import { BONUS_AGAINST_TAG, BONUS_TAG, FIGHT_BONUS, PERF_AWARD } from "../bonus";
 import FighterStatistics from "../components/FighterStatistics";
 import RankingHistory from "../components/RankingHistory";
-import { fetchPage, LoadMore, useInfiniteList } from "../components/InfiniteList";
-import NewsRow, { savedOff, savedSummaries } from "../components/NewsRow";
+import { fetchPage, useInfiniteList } from "../useInfiniteList";
+import { LoadMore } from "../components/InfiniteList";
+import NewsRow from "../components/NewsRow";
+import { savedOff, savedSummaries } from "../newsPreferences";
 import { PanelHeading } from "../components/FightStats";
 import { SITE_URL, useSeo } from "../seo";
 import { useRememberedState, useRouteScrollRestoration, useTabBarAnchor } from "../navigationState";
@@ -922,7 +924,7 @@ export default function FighterPage() {
       ["Stance", fighter.stance],
       ["Age", fighter.age == null ? "" : String(fighter.age)],
       ["5-round fights", done.length ? String(done.filter((h) => h.scheduled_rounds === 5).length) : ""],
-      ["Bonuses", fightBonuses || perfBonuses || perfAgainst ? <BonusTally fight={fightBonuses} perf={perfBonuses} against={perfAgainst} /> : ""],
+      ["Bonuses", fightBonuses || perfBonuses || perfAgainst ? <BonusTally key="bonuses" fight={fightBonuses} perf={perfBonuses} against={perfAgainst} /> : ""],
       ["Born", [fighter.birthplace, fighter.country].filter(Boolean).join(", ")],
     ] as [string, ReactNode][]
   ).filter(([, v]) => v);

@@ -35,3 +35,5 @@ export function formatValue(value: number | null | undefined, format: Format = "
 }
 
 export const PANEL = "rounded-2xl border border-zinc-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+
+export const CHART_TEXT = "text-[11px]";

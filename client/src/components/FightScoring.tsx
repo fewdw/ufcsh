@@ -1,9 +1,9 @@
 import { Fragment } from "react";
 import type { Matchup } from "../api";
 import { apiCache, useApi } from "../api";
-import { decimalScore, fightFinish } from "../scoring";
+import { decimalScore, fightFinish, deductedIn, deductionSentence } from "../scoring";
 import type { ScoreSummary } from "../scoring";
-import { PANEL_SHELL, PanelHeading, deductedIn, deductionSentence, sectionLabel } from "./FightStats";
+import { PANEL_SHELL, PanelHeading, sectionLabel } from "./FightStats";
 // Part of the matchup page's own code: a lazily loaded editor held the Score
 // tab on a fallback for at least React's 300 ms reveal throttle.
 import ScoreEditor from "./ScoreEditor";

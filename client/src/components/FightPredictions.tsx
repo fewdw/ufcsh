@@ -220,18 +220,18 @@ function PredictionEditor({ fight, status, onSaved, userId }: EditorProps & { us
     }
     return data as MyPrediction;
   }, [fight.id, getToken, onSaved]);
-  const accept = (data: MyPrediction, keepEdits = false) => {
+  const accept = useCallback((data: MyPrediction, keepEdits = false) => {
     setSaved(data); setConflict(false);
     rememberMine(userId, `prediction:${fight.id}`, data);
     if (keepEdits && edited.current) return;
     edited.current = false;
     setFighter(data.pick?.fighterId ?? ""); setMethod(data.pick?.method ?? null); setRound(data.pick?.round ?? null);
-  };
+  }, [userId, fight.id]);
   const load = useCallback(async (signal?: AbortSignal) => {
     setError("");
     try { const data = await request("GET", undefined, signal); if (mounted.current && !signal?.aborted) accept(data, true); }
     catch (err) { if (mounted.current && !signal?.aborted) setError(err instanceof Error ? err.message : "Unable to load prediction."); }
-  }, [request]);
+  }, [request, accept]);
   useEffect(() => {
     mounted.current = true;
     const controller = new AbortController();

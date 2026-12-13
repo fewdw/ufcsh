@@ -1,5 +1,5 @@
-import type { Matchup } from "./api";
-import { isDecision } from "./format.ts";
+import type { FightDetailBlock, Matchup } from "./api";
+import { isDecision, lastName } from "./format.ts";
 
 export type RoundScore = { round: number; f1: number; f2: number; deduct1: number; deduct2: number };
 export type DeductionState = { confirmed: boolean; items: { side: "f1" | "f2"; round: number; points: number; reason: string }[] };
@@ -89,6 +89,7 @@ export const decimalScore = (value: number | null | undefined) => value == null 
  * whichever happens first. Kept in step with the server's eligibility rule so
  * an empty Score tab is never advertised. */
 export function scoreableRoundCount(fight: Matchup): number {
+  if (fight.status === "pending") return 0;
   const scheduled = Number(fight.scheduled_rounds);
   if (scheduled !== 3 && scheduled !== 5) return 0;
   if (fight.status === "past") {
@@ -121,4 +122,19 @@ export function fightFinish(fight: Matchup, eligibility: ScoreEligibility): Fini
   const side = fight.f1.outcome === "win" ? 1 : fight.f2.outcome === "win" ? 2 : null;
   if (!side) return null;
   return { round, side, name: side === 1 ? fight.f1.name : fight.f2.name, method: fight.method, time: fight.time };
+}
+
+type Deduction = NonNullable<FightDetailBlock["deductions"]>[number];
+
+/** "Evloev lost a point in round 4: low blow." */
+export function deductionSentence(fight: Matchup, deduction: Deduction): string {
+  const points = deduction.points === 1 ? "a point" : `${deduction.points} points`;
+  return `${lastName(fight[deduction.side].name)} lost ${points} in round ${deduction.round}${deduction.reason ? `: ${deduction.reason.toLowerCase()}` : ""}.`;
+}
+
+/** Points the referee took from each side in one round. */
+export function deductedIn(deductions: Deduction[], round: number): Partial<Record<"f1" | "f2", number>> {
+  const taken: Partial<Record<"f1" | "f2", number>> = {};
+  for (const deduction of deductions) if (deduction.round === round) taken[deduction.side] = (taken[deduction.side] ?? 0) + deduction.points;
+  return taken;
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fightIndex, mergeUfcBouts, professionalBoutsBefore, ufcBoutsBefore, type CareerBout } from "./fight-index.ts";
+import { completeRecordBefore, fightIndex, mergeUfcBouts, professionalBoutsBefore, ufcBoutsBefore, type CareerBout } from "./fight-index.ts";
 import { getFighterPreview, resolvePublicApi } from "./api.ts";
 
 const bout = (patch: Partial<CareerBout> = {}): CareerBout => ({
@@ -52,7 +52,6 @@ test("Matthieu Duclos carries his Contender Series loss into his UFC debut", () 
   const index = fightIndex();
   const fighter = index.fighters.get("ec322adbabbfa6e7");
   assert.ok(fighter);
-  assert.deepEqual(fighter.ufc, { wins: 1, losses: 1, draws: 0, ncs: 0 });
   const debut = index.byId.get("e5fd7ef7ccf955b8");
   assert.ok(debut);
   const prior = ufcBoutsBefore(index, fighter.id, debut.date, debut.ord);
@@ -60,7 +59,8 @@ test("Matthieu Duclos carries his Contender Series loss into his UFC debut", () 
     { outcome: "loss", opponent: "Marco Tulio" },
   ]);
 
-  const preview = getFighterPreview(fighter.id) as any;
+  assert.deepEqual(fighter.ufcBouts.filter(b => b.date <= debut.date).map(b => b.outcome), ["loss", "win"]);
+  const preview = getFighterPreview(fighter.id, debut.date) as any;
   assert.equal(preview.recent.length, 5);
   assert.deepEqual(preview.recent.map((row: any) => row.ufc), [true, false, false, false, false]);
 });
@@ -113,4 +113,17 @@ test("debutants and recent signees keep five results instead of only their UFC a
   }
   const sean = sides.find((fighter: any) => fighter.name === "Sean King III");
   assert.deepEqual(sean.form_details.map((row: any) => row.method), ["DEC", "DEC", "KO/TKO", "SUB", "KO/TKO"]);
+});
+
+test("historical records include linked results on the UFC event day across midnight", () => {
+  const index = fightIndex();
+  for (const fighter of index.fighters.values()) {
+    if (!fighter.careerVerified) continue;
+    for (const fight of fighter.fights) {
+      const after = new Date(Date.parse(fight.date) + 86_400_000).toISOString().slice(0, 10);
+      const record = completeRecordBefore(index, fighter.id, after)!;
+      assert.equal(record.wins + record.losses + record.draws + record.ncs,
+        fighter.careerBouts.filter(b => (index.byId.get(b.ufcFightId ?? "")?.date ?? b.date) <= fight.date).length);
+    }
+  }
 });

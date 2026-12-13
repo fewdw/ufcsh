@@ -1,6 +1,6 @@
-export type ApiSnapshot = { data: unknown; loading: boolean; refreshing: boolean; error: boolean };
+export type ApiSnapshot = { data: unknown; loading: boolean; refreshing: boolean; error: boolean; notFound?: boolean };
 /** Where answers outlive the page: read once per key, written after each fetch. */
-export type Persistence = { read(key: string): { data: unknown } | null; write(key: string, text: string): void };
+export type Persistence = { read(key: string): { data: unknown } | null; write(key: string, text: string): void; remove?(key: string): void };
 const EMPTY: ApiSnapshot = { data: null, loading: true, refreshing: false, error: false };
 
 /** Bounded, shared requests. A failed refresh retains data and reports failure. */
@@ -63,18 +63,30 @@ export class RequestCache {
     this.listeners.get(url)?.forEach((listener) => listener());
   }
 
+  isFresh(url: string, maxAgeMs: number): boolean {
+    const at = this.fetchedAt.get(url);
+    return at != null && !this.read(url).error && Date.now() - at < maxAgeMs;
+  }
+
   load(url: string, maxAgeMs = 0, requestUrl = url): Promise<void> {
     const existing = this.pending.get(url);
     if (existing) return existing;
-    if (maxAgeMs > 0 && !this.read(url).error && Date.now() - (this.fetchedAt.get(url) ?? 0) < maxAgeMs) return Promise.resolve();
+    if (this.isFresh(url, maxAgeMs)) return Promise.resolve();
     const data = this.read(url).data;
     const request = Promise.resolve()
       .then(() => this.fetcher(requestUrl, { signal: AbortSignal.timeout(20_000) }))
       .then((response) => {
+        if (response.status === 404 || response.status === 410) {
+          this.fetchedAt.delete(url);
+          try { this.persistence?.remove?.(url); } catch { /* storage is optional */ }
+          this.publish(url, { data: null, loading: false, refreshing: false, error: true, notFound: true });
+          return null;
+        }
         if (!response.ok) throw new Error(String(response.status));
         return response.text();
       })
       .then((text) => {
+        if (text === null) return;
         const result = JSON.parse(text);
         try { this.persistence?.write(url, text); } catch { /* storage must not fail a successful request */ }
         this.fetchedAt.set(url, Date.now());

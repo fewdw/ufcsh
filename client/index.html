@@ -63,7 +63,8 @@
       // the first render with them, see src/main.tsx).
       (function () {
         var chunks = __PAGE_CHUNKS__, path = location.pathname;
-        var page = path === "/" || /^\/(events|fights)\//.test(path) ? "EventsPage"
+        var page = /^\/fights\//.test(path) ? "FightPage"
+          : path === "/" || /^\/events\//.test(path) ? "EventsPage"
           : /^\/fighters\//.test(path) ? "FighterPage"
           : path === "/rankings" ? "RankingsPage"
           : path === "/stats" ? "StatsPage"

@@ -128,3 +128,37 @@ test("a saved answer shows at once and is always fetched again", async () => {
   assert.equal(saved.get("/a"), JSON.stringify({ n: "new" }));
   assert.equal(cache.read("/b").loading, true, "nothing saved: an ordinary first load");
 });
+
+test("a removed bout disappears from memory and storage, transient failures keep it", async () => {
+  const url = "/api/fights/1234567890abcdef?ranking=media";
+  for (const status of [404, 410, 503]) {
+    let saved: unknown = null;
+    const store = {
+      read: () => saved ? { data: saved } : null,
+      write: (_key: string, text: string) => { saved = JSON.parse(text); },
+      remove: () => { saved = null; },
+    };
+    let present = true;
+    const cache = new RequestCache(2, async () => present ? Response.json("booking") : new Response(null, { status }), store);
+    await cache.load(url);
+    present = false;
+    await cache.load(url);
+    const expected = status === 503 ? "booking" : null;
+    assert.equal(cache.read(url).data, expected);
+    assert.equal(!!cache.read(url).notFound, status !== 503);
+    assert.equal(new RequestCache(2, fetch, store).read(url).data, expected);
+    assert.equal(cache.isFresh(url, 5000), false);
+  }
+});
+
+test("only a freshly fetched event list can pin a home card", async () => {
+  const cache = new RequestCache(2, async () => Response.json(["new", "old"]), {
+    read: () => ({ data: ["old"] }), write: () => {},
+  });
+  assert.deepEqual(cache.read("/api/events").data, ["old"]);
+  const first = cache.load("/api/events");
+  assert.equal(cache.isFresh("/api/events", 5000), false);
+  await first;
+  assert.deepEqual(cache.read("/api/events").data, ["new", "old"]);
+  assert.equal(cache.isFresh("/api/events", 5000), true);
+});

@@ -659,7 +659,9 @@ function build(version: string): FightIndex {
     const fighter = fighters.get(row.fighter_id);
     if (!fighter) continue;
     const bout: CareerBout = {
-      date: row.date,
+      // A verified link can span midnight. Use the event day for both
+      // historical records and the merged list of results.
+      date: byId.get(row.ufc_fight_id)?.date ?? row.date,
       sourceOrder: Number(row.source_order) || 0,
       outcome: row.outcome as Outcome,
       method: row.method ?? "",

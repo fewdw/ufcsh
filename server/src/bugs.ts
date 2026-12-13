@@ -236,14 +236,15 @@ function upcomingMoneyline(): BugCheck {
  *  on the card matched. One sharing a surname with an unpriced bout of ours is
  *  that bout under a spelling we don't match: its price is being missed. */
 export function unmatchedSourceBouts(): BugCheck {
-  const fight = db.prepare(`SELECT ${FIGHT_COLUMNS} FROM fights f JOIN events e ON e.id = f.event_id WHERE f.id = ?`);
-  const event = db.prepare("SELECT id, name, date FROM events WHERE id = ? AND complete = 0");
+  const fight = db.prepare(`SELECT ${FIGHT_COLUMNS} FROM fights f JOIN events e ON e.id = f.event_id
+    WHERE f.id = ? AND f.event_id = ? AND f.f1_outcome IS NULL AND f.f2_outcome IS NULL`);
+  const event = db.prepare("SELECT id, name, date FROM events WHERE id = ? AND complete = 0 AND date >= date('now', '-1 day')");
   const items: BugItem[] = [];
   const missed = new Set<string>();
   for (const { source, eventId, at, bout } of unmatchedBouts()) {
     const card = event.get(eventId) as { id: string; name: string; date: string } | undefined;
     if (!card) continue;
-    const ours = bout.partner ? fight.get(bout.partner) as FightRow | undefined : undefined;
+    const ours = bout.partner ? fight.get(bout.partner, eventId) as FightRow | undefined : undefined;
     const theirs = `${bout.f1} vs ${bout.f2}${bout.f1Line && bout.f2Line ? ` (${bout.f1Line} / ${bout.f2Line})` : ""}`;
     const facts: [string, string][] = [[`${source} lists`, theirs], ["Read", ago(at)]];
     const links = [{ label: `${source} page`, href: bout.url }];
@@ -266,7 +267,7 @@ export function unmatchedSourceBouts(): BugCheck {
     id: "odds-source-unmatched",
     group: "Odds",
     label: "Priced bouts on a source we didn't match",
-    description: "Bouts BestFightOdds (on the card's own board) or Kalshi prices for a coming card that no bout on our card matched, re-read with each pass. One sharing a surname with a bout of ours is that bout under a spelling we don't match, so its price is being missed: critical in fight week. One with neither fighter on our card is a bout UFCStats hasn't listed yet or one the source still lists after it fell through.",
+    description: "Bouts BestFightOdds (on the card's own board) or Kalshi prices for a coming card that no bout on our card matched, re-read with each pass. A shared surname can indicate a spelling difference or a change of opponent. Check both corners in fight week. One with neither fighter on our card is a bout UFCStats hasn't listed yet or one the source still lists after it fell through.",
     grade: (item) => {
       const days = daysFrom(item.date);
       if (missed.has(item.key)) return days != null && days <= 7 ? "critical" : "must";
@@ -1610,7 +1611,7 @@ function staleEvents(): BugCheck {
       (SELECT COUNT(*) FROM fights f WHERE f.event_id = e.id) AS bouts,
       (SELECT COUNT(*) FROM fights f WHERE f.event_id = e.id AND f.f1_outcome IS NULL AND f.f2_outcome IS NULL AND f.method IS NULL) AS open
     FROM events e
-    WHERE (e.complete = 0 AND e.date < date('now', '-2 day'))
+    WHERE (e.complete = 0 AND e.date < date('now', '-1 day'))
        OR (e.complete = 1 AND EXISTS (SELECT 1 FROM fights f WHERE f.event_id = e.id AND f.f1_outcome IS NULL AND f.f2_outcome IS NULL AND f.method IS NULL))
        OR NOT EXISTS (SELECT 1 FROM fights f WHERE f.event_id = e.id)
        OR (e.complete = 0 AND e.date >= date('now') AND COALESCE(e.detail_fetched_at, 0) < ?)
@@ -1621,7 +1622,7 @@ function staleEvents(): BugCheck {
     id: "event-stale",
     group: "Fights & events",
     label: "Events with missing results, no bouts or a stale card",
-    description: "A past event still isn't marked complete, a completed event has bouts without a result, an event has no bouts at all, or an upcoming card hasn't been read from UFCStats in over an hour.",
+    description: "An overdue card is still awaiting results despite automatic retries, a completed event has bouts without a result, an event has no bouts at all, or an upcoming card hasn't been read from UFCStats in over an hour.",
     grade: (item) => {
       const days = daysFrom(item.date) ?? 0;
       // A card announced weeks out, freshly read, that UFCStats lists no bouts for yet.

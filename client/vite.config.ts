@@ -44,6 +44,8 @@ export default defineConfig({
               pages[page] = [...closure(output.fileName)].filter(file => !entry.has(file)).map(file => file.replace(/^assets\/(.*)\.js$/, "$1"));
             }
           }
+          // A direct matchup needs both the card rail and its detail at once.
+          if (pages.FightPage && pages.EventsPage) pages.FightPage = [...new Set([...pages.EventsPage, ...pages.FightPage])];
           return html.replace("__PAGE_CHUNKS__", JSON.stringify(pages));
         },
       },

@@ -3,6 +3,36 @@
 Measure first, then change what the measurement points at. This page records
 the targets, how to measure against them, and the last measured results.
 
+## Opening a card and caching matchups (2026-12-13)
+
+Compared production builds of `7f7deb0` and this branch on dev-pc with Node
+26.10.0. The budget check adds each route's module preloads to the shared
+scripts and stylesheets and counts each file once, gzip level 9. It used to
+count only the shared files, missing 105.2 KiB on the homepage.
+
+| First visit | Before (KiB gzip) | After (KiB gzip) | Limit (KiB gzip) |
+| --- | ---: | ---: | ---: |
+| Shared scripts and styles | 137.1 | 144.2 | 185 |
+| Home or event card | 242.3 | 176.3 | 200 |
+| Direct matchup | 242.3 | 243.0 | 255 |
+| Fighter | 199.4 | 196.9 | 210 |
+
+The card now loads 66.0 KiB less (27%). Pointing at or pressing a bout
+starts loading its detail module. A direct matchup still preloads both
+modules together. The report dialog loads when opened from the header.
+The React DOM client chunk grew by 8.1 KiB with the dependency updates.
+The other measured opening routes stay under 185 KiB. Run
+`node client/scripts/bundle-budget.ts` after the production build to check.
+
+For the response cache, serialized the 100 most recent completed matchups on
+a private copy of the dev archive, then stored the same strings in each
+implementation. Read every response back and checked the exact JSON. After
+forced garbage collection with `node --expose-gc`, the increase in
+`process.memoryUsage().arrayBuffers` fell from 12,699,393 to 867,426 bytes.
+The cache charged 867,616 bytes including keys in both runs. Each entry now
+retains just the encoded bytes in its own buffer. This measures retained
+buffer memory and excludes other process memory.
+
 ## Slow reads in production's week (2026-11-29)
 
 Admin listed 50 requests over 300 ms in seven days, nearly all the time spent
@@ -475,7 +505,7 @@ rerun affected checks. No browser was launched for infrastructure verification.
 | API p95 under a realistic mix at 2,000 req/s | under 500 ms |
 | Errors under that load | none (no 5xx, no dropped connections) |
 | Main client bundle (gzip) | under 130 KB; every page beyond Events loads on demand |
-| First load, every script and stylesheet `index.html` names (gzip) | under 185 KB, checked in CI (`client/scripts/bundle-budget.ts`); 166 KB on 2026-10-26 |
+| Opening scripts and styles including page preloads (gzip) | Shared shell under 185 KiB, route limits above. Checked in CI by `client/scripts/bundle-budget.ts` |
 | Real readers' LCP at p75 (Admin → Traffic → Load times) | under 2.5 s on phones |
 | Added memory per query worker for a new feature | stated in the change |
 

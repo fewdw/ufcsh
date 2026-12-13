@@ -1,11 +1,13 @@
+import { betsList } from "../profileLists";
 import { useAuth } from "../auth";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { removeBet, signedMoney, type Bet, type BetState, type ProfileBets as BetsData } from "../bets";
+import { removeBet, signedMoney, type Bet, type BetState } from "../bets";
 import { formatDateShortWithYear } from "../format";
 import { ConfirmRemove, RemoveX } from "./ConfirmRemove";
 import { PANEL_SHELL, PanelHeading } from "./FightStats";
-import { fetchPage, LIST_META, CLEAR_REMOVE, LIST_ROW, LIST_TITLE, LIST_VALUE, LoadMore, useInfiniteList, type ListSource } from "./InfiniteList";
+import { useInfiniteList } from "../useInfiniteList";
+import { LIST_META, CLEAR_REMOVE, LIST_ROW, LIST_TITLE, LIST_VALUE, LoadMore } from "./InfiniteList";
 
 const STATE_TEXT: Record<BetState, string> = { won: "text-emerald-600", lost: "text-rose-600", pending: "text-zinc-500", void: "text-zinc-400" };
 const LEG_DOT: Record<BetState, string> = { won: "bg-emerald-500", lost: "bg-rose-500", pending: "bg-zinc-300", void: "bg-zinc-200" };
@@ -61,12 +63,6 @@ function BetRow({ bet, mine, onRemove }: { bet: Bet; mine: boolean; onRemove: ()
 
 /** Every bet a fan has put on their profile, settled against the official
  *  result, with the running profit or loss of a flat $1–$20 stake per bet. */
-/** A fan's bets: public, so they are kept across a reload too. */
-export const betsList = (handle: string): ListSource<BetsData> => ({
-  key: `/api/profiles/${encodeURIComponent(handle)}/bets`, saved: true,
-  load: offset => fetchPage<BetsData>(`/api/profiles/${encodeURIComponent(handle)}/bets?offset=${offset}`, {}, "Bets could not be loaded."),
-});
-
 export default function ProfileBets({ handle, mine }: { handle: string; mine: boolean }) {
   const [confirming, setConfirming] = useState<Bet | null>(null);
   const [busy, setBusy] = useState(false);

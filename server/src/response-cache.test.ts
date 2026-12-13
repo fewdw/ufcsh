@@ -10,7 +10,10 @@ test("a burst shares one calculation and compressed bytes", async () => {
   const results = await Promise.all(Array.from({ length: 50 }, () => cache.get("key", 1000, async () => { calls++; return { json, status: 200 }; })));
   assert.equal(calls, 1);
   assert.ok(results.every(value => value === results[0]));
-  assert.equal(gunzipSync(results[0].compressed!).toString(), json);
+  const value = results[0];
+  assert.equal(value.compressed!.buffer.byteLength, value.bytes, "a small compressed response must not pin a large zlib allocation");
+  assert.equal(gunzipSync(value.compressed!).toString(), json);
+  assert.equal(value.body.toString(), json);
 });
 
 test("stale responses stay available during one refresh, then expire", async () => {
@@ -41,6 +44,19 @@ test("a longer stale window answers from memory long after expiry", async () => 
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls, 1);
   assert.equal((await cache.get("key", 100, load, 10_000)).body.toString(), "new");
+});
+
+test("a refresh retires a removed booking but preserves it on temporary errors", async () => {
+  for (const status of [404, 410, 503]) {
+    let now = 0;
+    const cache = new ResponseCache(1024, 10, () => now);
+    await cache.get("booking", 100, async () => ({ json: "prior", status: 200 }));
+    now = 101;
+    await cache.get("booking", 100, async () => ({ json: "error", status }));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(cache.size, status === 503 ? 1 : 0);
+    assert.equal(cache.byteSize > 0, status === 503);
+  }
 });
 
 test("errors are not cached and limits bound retained response bytes", async () => {
