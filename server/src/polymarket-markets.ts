@@ -15,7 +15,8 @@ import {
   verdictLive,
   isFightDay,
 } from "./live-state.ts";
-import { log } from "./util.ts";
+import { log, namesAgree } from "./util.ts";
+import { fetchEventFeedBouts, type UfcFeedBout } from "./scrape/ufccom.ts";
 import { externalPicks } from "./predictions.ts";
 import { updateMarketBooks } from "./polymarket-stream.ts";
 import { noVig, parseHistory, probability } from "./polymarket-math.ts";
@@ -42,6 +43,8 @@ const UPCOMING_QUOTE_MS = 90_000;
 /** A bout with no market is looked for again behind the answer for this long. */
 const MISSING_HELD_MS = 3 * 60_000;
 type Context = MarketFight & {
+  ufcEventId: number | null;
+  result: MarketDetail["result"];
   identity: string;
   names: [string[], string[]];
   round: number;
@@ -111,6 +114,7 @@ export class PolymarketMarkets {
   private onNow: () => string | null;
   private onNowId: string | null = null;
   private onNowAt = 0;
+  private endings = new Map<number, { retryAt: number; bouts: UfcFeedBout[] }>();
   private quotes = new Map<string, QuoteState>();
   private extraPrices = new Map<string, ExtraPrices>();
   private extraReads = new Set<string>();
@@ -154,7 +158,7 @@ export class PolymarketMarkets {
   context(id: string): Context | null {
     const f = db
       .prepare(
-        `SELECT f.*, e.name AS event_name, e.date AS event_date, e.complete AS event_complete,
+        `SELECT f.*, e.name AS event_name, e.date AS event_date, e.complete AS event_complete, e.ufc_event_id,
       e.early_prelims_at, e.prelims_at, e.main_card_at, o.f1_close, o.f2_close, o.fetched_at AS odds_at, o.source_url AS odds_source
       FROM fights f JOIN events e ON e.id = f.event_id LEFT JOIN odds o ON o.fight_id = f.id WHERE f.id = ?`,
       )
@@ -213,6 +217,10 @@ export class PolymarketMarkets {
       id,
       eventId: f.event_id,
       event: f.event_name,
+      ufcEventId: f.ufc_event_id,
+      result: finished && /^[1-5]$/.test(f.round) && /^(?:[0-4]:[0-5]\d|5:00)$/.test(f.time)
+        ? { round: Number(f.round), time: f.time, method: f.method ?? "", endedAt: null }
+        : undefined,
       date: f.event_date,
       f1: { id: f.f1_id, name: f.f1_name },
       f2: { id: f.f2_id, name: f.f2_name },
@@ -655,6 +663,8 @@ export class PolymarketMarkets {
           MarketPoint | undefined)
       : undefined;
     const {
+      ufcEventId: _ufcEventId,
+      result: _result,
       identity: _identity,
       names: _names,
       round: _round,
@@ -709,6 +719,37 @@ export class PolymarketMarkets {
     };
   }
 
+  /** One tracking feed covers a whole card. Never delay the chart for it.
+   * The next poll picks up the timestamp even for bouts with no round captures. */
+  private fightEnd(c: Context): number | null {
+    const id = c.ufcEventId;
+    if (!id || !c.result) return null;
+    let card = this.endings.get(id);
+    if (!card || Date.now() >= card.retryAt) {
+      if (!card && this.endings.size >= 64)
+        this.endings.delete(this.endings.keys().next().value!);
+      const entry = { retryAt: Infinity, bouts: card?.bouts ?? [] };
+      this.endings.set(id, entry);
+      card = entry;
+      void fetchEventFeedBouts(id).then((bouts) => {
+        entry.bouts = bouts;
+        entry.retryAt = Date.now() + (isFightDay(c.date) ? 60_000 : 86_400_000);
+      }).catch((error) => {
+        entry.retryAt = Date.now() + 5 * 60_000;
+        log("market fight times", id, String(error));
+      });
+    }
+    const matches = (a: string, b: string) =>
+      c.names[0].some((n) => namesAgree(a, n)) && c.names[1].some((n) => namesAgree(b, n));
+    const bouts = card.bouts.filter(({ f1Name, f2Name }) =>
+      matches(f1Name, f2Name) || matches(f2Name, f1Name));
+    const end = bouts.length === 1 ? bouts[0].end : null;
+    const day = Date.parse(c.date);
+    return end && end.round === c.result.round &&
+      end.at >= day - 12 * 3_600_000 && end.at <= day + 36 * 3_600_000
+      ? end.at : null;
+  }
+
   async detail(id: string): Promise<MarketDetail | null> {
     const c = this.context(id);
     if (!c) return null;
@@ -720,9 +761,11 @@ export class PolymarketMarkets {
     else await reading;
     const mapping = this.mapping(c),
       saved = this.stored(c);
+    const history = mapping ? this.chart(c, mapping) : [];
     return {
       ...this.summary(c),
-      history: mapping ? this.chart(c, mapping) : [],
+      history,
+      result: c.result && history.length ? { ...c.result, endedAt: this.fightEnd(c) } : undefined,
       extras: this.extras(c, mapping),
       stream: this.socketId === id && Date.now() - this.streamAt < 15_000,
       historyCheckedAt: saved?.history_at ?? null,

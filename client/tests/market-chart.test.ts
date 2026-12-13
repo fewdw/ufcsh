@@ -117,6 +117,84 @@ test("finished capture shows the whole observed fight and excludes settlement pr
   assert.equal(model.points.length, 2);
 });
 
+test("Riyadh uses arena time for the chart and keeps market timestamps and the full navigator", () => {
+  const at = (time: string) => Date.parse(`2026-12-05T${time}Z`);
+  const price = (time: string) => ({ ...point(0, "live"), at: at(time) });
+  const before = price("20:59:00");
+  const opening = price("21:02:30");
+  const result = { ...price("21:35:05"), p: 0.99 };
+  const after = price("21:49:05");
+  const data = detail([before, opening, result, after], "finished");
+  data.fight.eventId = "a1bf037613180253";
+  data.fight.id = "87d213d3fe0bfe05";
+  data.rounds = [{ round: 1, at: at("21:13:57") }];
+
+  data.result = { round: 5, time: "5:00", method: "U-DEC", endedAt: at("21:42:32") };
+  const model = chartModel(data);
+  assert.deepEqual(model.end, { at: at("21:32:32"), label: "Final bell · R5 5:00", estimated: false });
+  assert.deepEqual(model.rounds.map((r) => r.at), [
+    "21:02:45", "21:08:56", "21:15:05", "21:21:15", "21:27:32",
+  ].map(at));
+  assert.deepEqual(model.initial, { from: at("21:02:15"), to: at("21:37:04") });
+  assert.deepEqual(model.domain, { from: before.at, to: after.at });
+  assert.deepEqual(model.points, [before, opening, result, after]);
+  assert.equal(data.rounds[0].at, at("21:13:57"));
+
+  for (const fight of [
+    { ...data.fight, eventId: "another-card" },
+    { ...data.fight, id: "another-fight" },
+  ]) {
+    const normal = chartModel({ ...data, fight });
+    assert.equal(normal.rounds, data.rounds);
+    assert.deepEqual(normal.initial, normal.domain);
+  }
+  const hourly = chartModel({ ...data, history: [{ ...opening, phase: "prefight" }], rounds: [] });
+  assert.deepEqual(hourly.rounds, []);
+  assert.equal(hourly.adjusted, false);
+});
+
+test("Riyadh keeps early rounds on the original clock and only adds recorded prices", () => {
+  const at = (time: string) => Date.parse(`2026-12-05T${time}Z`);
+  const early = { ...point(0, "unknown"), at: at("15:49:00") };
+  const live = { ...point(0, "live"), at: at("15:58:00") };
+  const data = detail([
+    { ...point(0, "unknown", "history"), at: at("15:48:00") },
+    early,
+    live,
+    { ...live, at: at("16:17:00") },
+  ], "finished");
+  data.fight.eventId = "a1bf037613180253";
+  data.fight.id = "51fbfbf4cf03da44";
+  const model = chartModel(data);
+  assert.equal(model.rounds[0].at, at("15:47:17"));
+  assert.equal(model.rounds[2].at, at("15:59:37"));
+  assert.deepEqual(model.initial, { from: at("15:46:47"), to: at("16:07:12") });
+  assert.equal(model.domain.from, model.initial.from);
+  assert.deepEqual(model.points, [early, live, data.history[3]]);
+});
+
+test("the finish uses a tracked stoppage even when the round stamp is late or absent", () => {
+  const data = detail([point(0, "live"), point(600_000, "live")], "finished");
+  data.result = { round: 2, time: "0:24", method: "KO/TKO", endedAt: start + 400_000 };
+  const expected = { at: start + 400_000, label: "KO/TKO · R2 0:24", estimated: false };
+  assert.deepEqual(chartModel(data).end, expected);
+  data.rounds = [{ round: 2, at: start + 405_000 }];
+  assert.deepEqual(chartModel(data).end, expected);
+  assert.equal(chartModel({ ...data, fight: { ...data.fight, state: "live" } }).end, null);
+});
+
+test("only the matching final round can anchor an estimated finish, and no price is invented", () => {
+  const data = detail([point(0, "live"), point(650_000, "live")], "finished");
+  data.result = { round: 2, time: "4:34", method: "SUB", endedAt: null };
+  data.rounds = [{ round: 1, at: start }];
+  assert.equal(chartModel(data).end?.at, null);
+  data.rounds.push({ round: 2, at: start + 390_000 });
+  const model = chartModel(data);
+  assert.deepEqual(model.end, { at: start + 664_000, label: "Submission · R2 4:34", estimated: true });
+  assert.equal(model.initial.to, start + 664_000);
+  assert.deepEqual(model.points, data.history);
+});
+
 test("finished history without fight capture keeps honest history instead of inventing a live window", () => {
   const model = chartModel(
     detail(
