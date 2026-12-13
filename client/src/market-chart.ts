@@ -1,4 +1,5 @@
 import type { MarketDetail, MarketPoint } from "./polymarket-types.ts";
+import { riyadhMarketTiming } from "./riyadh-market-timing.ts";
 
 export type TimeRange = { from: number; to: number };
 
@@ -19,30 +20,44 @@ export function chartModel(data: MarketDetail) {
       p.p >= 0 &&
       p.p <= 1,
   );
+  const { fight } = data;
   const live = valid.filter(
     (p) => p.source === "observed" && p.phase === "live",
   );
-  const fightScope = data.fight.state === "live" || live.length > 0;
+  const fightScope = fight.state === "live" || live.length > 0;
+  // Kalshi and history-only views have no live captures.
+  const timing = live.length
+    ? riyadhMarketTiming(fight, valid, LEAD_IN_MS)
+    : undefined;
+  const captures = timing?.points ?? live;
   const unique = new Map<number, MarketPoint>();
-  for (const p of fightScope ? live : valid) {
+  for (const p of fightScope ? captures : valid) {
     if (!unique.has(p.at) || p.source === "observed") unique.set(p.at, p);
   }
   const points = [...unique.values()].sort((a, b) => a.at - b.at);
   const domain = { from: points[0]?.at ?? 0, to: points.at(-1)?.at ?? 0 };
-  const { fight } = data;
-  // Rounds are stamped when first seen and can land late or together, so only a
-  // second round a full round later confirms the first bell.
-  const [first, second] = data.rounds;
-  const initial =
+  const rounds = timing?.rounds ?? data.rounds;
+  const [first, second] = rounds;
+  let initial = domain;
+  if (timing) {
+    // Show the first bell even if prices only start partway through R1.
+    domain.from = Math.min(domain.from, timing.from);
+    initial = { from: timing.from, to: Math.min(domain.to, timing.to) };
+  } else if (
     fight.state === "finished" &&
     fightScope &&
     first?.round === 1 &&
     second?.round === 2 &&
     second.at - first.at >= ROUND_MS
-      ? { from: Math.max(domain.from, first.at - LEAD_IN_MS), to: domain.to }
-      : domain;
+  ) {
+    // Observed rounds can land late or together. Only a second round a full
+    // round later confirms the first bell.
+    initial = { from: Math.max(domain.from, first.at - LEAD_IN_MS), to: domain.to };
+  }
   return {
     points,
+    rounds,
+    adjusted: !!timing,
     domain,
     initial,
     fightScope,

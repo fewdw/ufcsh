@@ -114,6 +114,15 @@ on every capture. The navigator still reaches back to the walkout.
 Missing live minutes stay disconnected. Round markers use the first observed
 round timestamps.
 
+For the December 5, 2026 Riyadh card only, `riyadh-market-timing.ts` uses the
+[UFC tracking feed](https://d29dxerjsp82wz.cloudfront.net/api/v3/event/live/1352.json)
+for round starts and the end of the initial window (`fight_complete`). The
+[reported ten-minute broadcast delay](https://sports.yahoo.com/mma/articles/ufc-delays-riyadh-broadcast-riyadh-172353924.html)
+appears in the feed between the third fight’s last bell and its result. The
+chart subtracts ten minutes from subsequent feed times and labels the times
+as approximate. It includes observed prices from before the delayed live flag,
+keeps missing periods blank and leaves all price timestamps unchanged.
+
 Manual ranges use absolute epoch milliseconds, so appending or backfilling history
 does not shift the selected period. Handles cannot cross, extend outside the data,
 or narrow below ten seconds (or the entire domain when shorter). A window without
