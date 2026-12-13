@@ -1,4 +1,5 @@
 import test from "node:test";
+import { mockFetch } from "./mock-fetch.ts";
 import assert from "node:assert/strict";
 import { matchAntidopingRows, parseAntidopingTests, sameAthlete, SOURCE_NAMES, SOURCE_IDS, readAntidopingSnapshot, seedAntidopingTests, syncAntidopingTests, fighterAntidopingTests, unlinkedAntidopingRows, type AntidopingRow } from "./antidoping.ts";
 import { db, getMeta, setMeta, dataRevision } from "./db.ts";
@@ -177,7 +178,7 @@ test("offline deployment, failed refreshes, history corrections, and year rollov
   const count = (id: string, year: number) => fighterAntidopingTests(id).find(row => row.year === year)?.tests;
   const requests: number[] = [];
   let broken = false, historical = false, changed = false;
-  const request = t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+  const request = mockFetch(t, async (input: string | URL | Request) => {
     const year = Number(new URL(String(input)).searchParams.get("year"));
     requests.push(year);
     if (year === 2026 && broken) return new Response("<html>Source unavailable</html>");

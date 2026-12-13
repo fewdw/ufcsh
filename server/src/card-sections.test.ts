@@ -1,4 +1,5 @@
 import test from "node:test";
+import { mockFetch } from "./mock-fetch.ts";
 import assert from "node:assert/strict";
 import { db } from "./db.ts";
 import { resolvePublicApi } from "./api.ts";
@@ -53,7 +54,7 @@ test("a failed optional feed does not block a page's sections or erase booked ro
   db.prepare(`INSERT INTO fights (id, event_id, ord, f1_name, f2_name, segment, scheduled_rounds, referee_assigned)
     VALUES ('cafc000000000030', ?, 0, 'Fighter One', 'Fighter Two', 'prelims', 5, 'Known referee')`).run(id);
   const page = `<div class="fight-card"><div class="c-listing-fight" data-fmid="100"><div class="c-listing-fight__names-row"><span class="c-listing-fight__corner-name">Fighter One</span><span class="c-listing-fight__corner-name">Fighter Two</span></div></div></div><script data-drupal-selector="drupal-settings-json">{"eventLiveStats":{"event_fmid":100}}</script>`;
-  t.mock.method(globalThis, "fetch", async (url: string) => url.includes("www.ufc.com") ? new Response(page) : Response.json({ LiveEventDetail: { EventId: 100 } }));
+  mockFetch(t, async (url: string) => url.includes("www.ufc.com") ? new Response(page) : Response.json({ LiveEventDetail: { EventId: 100 } }));
   await syncEventSegments(id);
   const row = db.prepare("SELECT segment, card_pos, scheduled_rounds, referee_assigned FROM fights WHERE event_id = ?").get(id)!;
   assert.deepEqual(Object.values(row), ["main", 0, 5, "Known referee"]);
@@ -75,7 +76,7 @@ test("early page sections are stored without a live feed; stale and unmatched pl
   // assignment must not survive or be guessed again from the three rows.
   const row = (f1: string, f2: string) => `<div class="c-listing-fight__names-row"><span class="c-listing-fight__corner-name">${f1}</span><span class="c-listing-fight__corner-name">${f2}</span></div>`;
   let html = `<div class="fight-card">${row(...pairings[0])}<div class="fight-card-prelims">${row(...pairings[1])}${row("Different One", "Different Two")}</div></div>`;
-  t.mock.method(globalThis, "fetch", async (url: string) => {
+  mockFetch(t, async (url: string) => {
     assert.equal(url, "https://www.ufc.com/event/early-fixture");
     return new Response(html);
   });
@@ -93,7 +94,7 @@ test("a new card whose ufc.com page lists no bouts yet is not a failed read", as
   const id = "cafc000000000006";
   db.prepare(`INSERT INTO events (id, name, date, ufc_slug) VALUES (?, 'Fresh card', '2099-06-01', 'fresh-card')`).run(id);
   db.prepare(`INSERT INTO fights (id, event_id, ord, f1_name, f2_name) VALUES ('cafc000000000060', ?, 0, 'Fighter One', 'Fighter Two')`).run(id);
-  t.mock.method(globalThis, "fetch", async () => new Response("<html>UFC Fight Night</html>"));
+  mockFetch(t, async () => new Response("<html>UFC Fight Night</html>"));
   await syncEventSegments(id);
   assert.deepEqual(Object.values(db.prepare("SELECT segment, card_pos FROM fights WHERE event_id = ?").get(id)!), [null, null]);
   assert.ok(db.prepare("SELECT segments_fetched_at FROM events WHERE id = ?").get(id)?.segments_fetched_at);
@@ -110,7 +111,7 @@ test("a card ufc.com lists but has not split yet is a good read: its feed still 
   const feed = { LiveEventDetail: { EventId: 55, Location: { City: "Doha", Venue: "ABHA Arena" }, FightCard: [{ FightId: 1, FightOrder: 1, CardSegment: null,
     RuleSet: { PossibleRounds: 5, Description: "5 Rnd (5-5-5-5-5)" }, Fighters: [{ Name: { FirstName: "Fighter", LastName: "One" } }, { Name: { FirstName: "Fighter", LastName: "Two" } }],
   }] } };
-  t.mock.method(globalThis, "fetch", async (url: string) => url.includes("www.ufc.com") ? new Response(page) : Response.json(feed));
+  mockFetch(t, async (url: string) => url.includes("www.ufc.com") ? new Response(page) : Response.json(feed));
   await syncEventSegments(id);
   const row = db.prepare("SELECT segment, card_pos, scheduled_rounds FROM fights WHERE event_id = ?").get(id)!;
   assert.deepEqual(Object.values(row), ["main", 3, 5], "the last good placement stays and the feed's rounds are read");
@@ -135,7 +136,7 @@ for (const fixture of [
   const feed = { LiveEventDetail: { EventId: 77, Location: { City: "Las Vegas" }, FightCard: [{ FightId: 1, FightOrder: 1, CardSegment: "Prelims2",
     Fighters: pair(fixture.feedMatches).map(name => ({ Name: { FirstName: name.split(" ")[0], LastName: name.split(" ")[1] } })),
   }] } };
-  t.mock.method(globalThis, "fetch", async (url: string) => url.includes("www.ufc.com") ? new Response(page) : Response.json(feed));
+  mockFetch(t, async (url: string) => url.includes("www.ufc.com") ? new Response(page) : Response.json(feed));
   await syncEventSegments(id);
   assert.equal(db.prepare("SELECT segment FROM fights WHERE event_id = ?").get(id)?.segment, fixture.segment);
   assert.equal(db.prepare("SELECT ufc_slug FROM events WHERE id = ?").get(id)?.ufc_slug, fixture.slug);
@@ -178,7 +179,7 @@ for (const fixture of [
     FightId: index + 1, FightOrder: index + 1, CardSegment: fixture.unplaced && index === 2 ? null : "Main",
     Fighters: names.map(name => ({ Name: { FirstName: name.split(" ")[0], LastName: name.split(" ")[1] } })),
   })) } });
-  t.mock.method(globalThis, "fetch", async (url: string) => url.includes("www.ufc.com") ? new Response(page) : Response.json(feed()));
+  mockFetch(t, async (url: string) => url.includes("www.ufc.com") ? new Response(page) : Response.json(feed()));
   const exists = () => !!db.prepare("SELECT 1 FROM fights WHERE id = ?").get(gone);
   await syncEventSegments(id, start);
   assert.ok(exists(), "one read is never enough");

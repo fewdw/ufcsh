@@ -5,7 +5,11 @@ if [[ "${UFC_HEAVY_LOCK_HELD:-0}" == 1 ]]; then exec "$@"; fi
 exec 8>"${UFC_HEAVY_LOCK:-/tmp/ufcsh-heavy.lock}"
 if ! flock -n 8; then
   echo 'Another heavy job is running; waiting for the shared slot.' >&2
-  flock -w "${UFC_HEAVY_WAIT_SECONDS:-600}" 8
+  if ! flock -w "${UFC_HEAVY_WAIT_SECONDS:-600}" 8; then
+    echo "Timed out after ${SECONDS}s waiting for the shared slot; command did not start." >&2
+    exit 1
+  fi
+  echo "Acquired the shared slot after ${SECONDS}s." >&2
 fi
 # Keep breathing room for production. This is admission control, not a RAM cap.
 minimum_kb="${UFC_HEAVY_MIN_AVAILABLE_KB:-2621440}"

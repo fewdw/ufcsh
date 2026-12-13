@@ -83,7 +83,8 @@ copy of the local archive (`DATA_DIR`).
 
 `AGENTS.md` owns agent rules. `start` owns local previews (`tools/refresh-seed.sh`
 their nightly data seed from dev), `tools/new-task.sh`
-task worktrees, `tools/heavy.sh` heavy-command limits, `tools/merge.sh` and
+task worktrees, `tools/status.sh` the cross-thread overview, `tools/test-server.sh`
+isolated server checks, `tools/heavy.sh` heavy-command limits, `tools/merge.sh` and
 `tools/release.sh` (helpers in `tools/pr-lib.sh`) one-step merges and releases. `deploy/dev-review.sh` +
 `dev-review.ts` own the shared dev queue, `deploy/build.sh` the bounded Docker
 builder. `deploy/update.sh` releases production without downtime by handing over

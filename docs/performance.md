@@ -3,6 +3,28 @@
 Measure first, then change what the measurement points at. This page records
 the targets, how to measure against them, and the last measured results.
 
+## Feedback time for archive tests (2026-12-13)
+
+Node 26.10.0 on dev-pc, same nightly development snapshot. Individual
+`node:test` durations in seconds, rounded. Before is the first part of the
+suite at `8299192`. After is a focused run of the same cases using
+`mockFetch`, which replaces HTTP pacing and retry sleeps while the network
+is mocked. The HTTP tests still exercise the actual delays.
+
+| Case | Before | After |
+| --- | ---: | ---: |
+| Anti-doping refresh, correction and rollover | 33.25 | 2.84 |
+| Re-read final props on request | 16.69 | 10.52 |
+| One bad board alongside one readable board | 5.03 | 0.06 |
+| Drop after two feed reads | 6.15 | 1.66 |
+| Verify an opponent with a missing middle name | 9.62 | 0.01 |
+
+These are single observations under varying local load. The baseline stopped
+after six minutes to release the shared slot, so there is no full-suite speed
+estimate. One queued run took 281 seconds including the wait and setup, with
+7.9 seconds in the test runner. Track the slot wait separately from test time
+before raising concurrency or changing memory limits.
+
 ## Opening a card and caching matchups (2026-12-13)
 
 Compared production builds of `7f7deb0` and this branch on dev-pc with Node
