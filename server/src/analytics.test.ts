@@ -904,3 +904,19 @@ test("the meta view carries the media pound-for-pound lists, labelled", () => {
   const firstWomens = meta.findIndex((d) => d.division.startsWith("Women's") && !d.division.includes("Pound-for-Pound"));
   assert.ok(womensP4P >= 0 && womensP4P < firstWomens, "the women's P4P list is not above the women's divisions");
 });
+
+test("switching all-time boards keeps the right population, method and bout evidence", () => {
+  const base = "oppositionSource=all&minimumFights=1&limit=20";
+  const original = board(base, "record");
+  for (const selection of ["winsMode=streak", "winsMode=streak&streakByMethod=ko", "winsMode=titleWins",
+    "recordGroup=bouts&boutsMode=bonuses", "boutType=title", "includeWomen=1", "statsSince=2020"]) {
+    const query = `${base}&${selection}`;
+    const rows = board(query, "record").rows;
+    // Asking for names forces a fresh pass through the bouts.
+    const named = board(`${query}&moreInfo=1`, "record").rows;
+    const values = (list: typeof rows) => list.map(({ fighter_id, value, rank }) => [fighter_id, value, rank]);
+    assert.deepEqual(values(rows), values(named), selection);
+    if (selection === "winsMode=titleWins") assert.deepEqual(rows, named);
+  }
+  assert.deepEqual(board(base, "record"), original);
+});

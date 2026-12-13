@@ -49,6 +49,8 @@ test("a judge's figures are counted over the cards shown, with their samples", (
   }
   const filtered = judgeProfile(busiest.slug, new URLSearchParams({ result: "split" })) as any;
   assert.ok(filtered.rows.every((row: any) => row.verdict === "split"));
+  assert.ok(filtered.baseline.cards < profile.baseline.cards);
+  assert.deepEqual((judgeProfile(busiest.slug, new URLSearchParams("view=title")) as any).baseline, profile.baseline);
 });
 
 test("a referee's counts add up and carry a same-filter baseline", () => {
@@ -62,6 +64,8 @@ test("a referee's counts add up and carry a same-filter baseline", () => {
   const year = fightIndex().lastYear;
   const recent = refereeProfile(busiest.slug, new URLSearchParams({ from: String(year) })) as any;
   assert.ok(recent.rows.every((row: any) => Number(row.date.slice(0, 4)) >= year));
+  assert.ok(recent.baseline.fights < profile.baseline.fights);
+  assert.deepEqual((refereeProfile(busiest.slug, new URLSearchParams("result=ko")) as any).baseline, profile.baseline);
 });
 
 test("an unknown official is not found rather than empty", () => {

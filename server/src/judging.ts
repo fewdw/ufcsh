@@ -269,6 +269,7 @@ type Judging = {
   version: string;
   model: Model;
   fights: Map<string, FightJudging>;
+  homeDecisions: Map<string, FightJudging[]>;
   rounds: Map<string, RoundEntry[]>;
   cards: Map<string, CardEntry[]>;
   /** Every judge's rounds of each kind, and how often they went with its X. */
@@ -302,6 +303,7 @@ function build(venues: ReturnType<typeof venueIndex>): Judging {
   const model: Model = { weights, rounds: rows.length, accuracy: rows.length ? correct / rows.length : 0 };
 
   const fights = new Map<string, FightJudging>();
+  const homeDecisions = new Map<string, FightJudging[]>();
   const rounds = new Map<string, RoundEntry[]>();
   const cards = new Map<string, CardEntry[]>();
   const field = Object.fromEntries(TIEBREAKS.map((tiebreak) => [tiebreak.key, { n: 0, went: 0 }])) as Judging["field"];
@@ -321,7 +323,13 @@ function build(venues: ReturnType<typeof venueIndex>): Judging {
       })()
       : null;
     const home = homeSide(fight, venues);
-    fights.set(fight.id, { officiated, edges: roundEdges, stats, controversy: controversyOf(officiated, stats), home: home.side, country: home.country });
+    const decision = { officiated, edges: roundEdges, stats, controversy: controversyOf(officiated, stats), home: home.side, country: home.country };
+    fights.set(fight.id, decision);
+    if (home.side && home.country) {
+      const local = homeDecisions.get(home.country) ?? [];
+      local.push(decision);
+      homeDecisions.set(home.country, local);
+    }
 
     const crowd = officiated.fans && officiated.fans.cards >= MIN_CROWD ? crowdPick(officiated.fans) : 0;
     for (const card of officiated.cards) {
@@ -371,12 +379,10 @@ function build(venues: ReturnType<typeof venueIndex>): Judging {
       }
     }
   }
-  return { version: index.version, model, fights, rounds, cards, field, dna: new Map() };
+  return { version: index.version, model, fights, homeDecisions, rounds, cards, field, dna: new Map() };
 }
 
-/** Judging reads only each event's country from the venue index, whose
- *  version also moves whenever sync re-checks an event. Keying on the
- *  countries keeps a check that changes nothing from rebuilding everything. */
+/** Only a change to an event's country affects the judging model. */
 const countries = new WeakMap<ReturnType<typeof venueIndex>, string>();
 function countriesOf(venues: ReturnType<typeof venueIndex>): string {
   let key = countries.get(venues);
@@ -719,13 +725,11 @@ export function matchupJudging(fightId: string) {
 /** Decisions at events in `country` with one fighter from there: how often
  *  that fighter won on the cards, in the crowd's eyes and by the stats. */
 export function homeRecord(country: string) {
-  const index = officialsIndex();
   const state = judging();
   let decisions = 0, won = 0, fansN = 0, fansHome = 0, fansWon = 0, statsN = 0, statsHome = 0, statsWon = 0, againstFans = 0;
   let oddsN = 0, oddsExpected = 0, favourites = 0, underdogs = 0, oddsWon = 0;
-  for (const officiated of index.fights) {
-    const entry = state.fights.get(officiated.fight.id);
-    if (!entry?.home || entry.country !== country) continue;
+  for (const entry of state.homeDecisions.get(country) ?? []) {
+    const { officiated } = entry;
     const result = resultPick(officiated.fight);
     if (!result) continue;
     decisions += 1;

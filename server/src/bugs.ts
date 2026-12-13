@@ -838,7 +838,7 @@ function fightsMissingFromHistory(): BugCheck {
     id: "ufc-fight-missing-from-history",
     group: "Records",
     label: "UFC fights missing from a verified history",
-    description: "A completed UFC fight is missing from the fighter's verified Sherdog history, so their career record is short by one. Sherdog may not have added a recent result yet, or the reconciliation missed the row.",
+    description: "A completed fight is missing from the verified Sherdog history. The displayed record can already include the latest result when UFCStats confirms the new total. Recheck the source and the bout match.",
     grade: "must",
   }, rows.map((row) => ({
     ...fightItem(row, {

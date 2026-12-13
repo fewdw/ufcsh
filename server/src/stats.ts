@@ -356,6 +356,10 @@ function completeRecordEntering(index: FightIndex, fight: IndexedFight, side: In
   return record;
 }
 
+// One population per fight index, populated by the query worker's warm-up.
+// The rankings, eligibility and displayed rows are still built per request.
+const openingPool = new WeakMap<FightIndex, Aggregate[]>();
+
 export function getStats(params: URLSearchParams): unknown {
   const index = fightIndex();
   const today = todayIso();
@@ -568,6 +572,18 @@ export function getStats(params: URLSearchParams): unknown {
     .filter((fighter): fighter is NonNullable<typeof fighter> => Boolean(fighter));
 
   // -- aggregation -----------------------------------------------------------
+  // The controls below affect the counts themselves. Keep filtered samples,
+  // comparisons and supporting names out of the shared all-time totals.
+  // Title rows carry opponent chips even when moreInfo is off.
+  const titleChips = (recordGroup === "wins" && (winsMode === "titleWins" || winsMode === "titleDefenses"))
+    || (recordGroup === "losses" && (lossesMode === "titleLosses" || lossesMode === "failedTitleDefenses"));
+  const opening = !moreInfo && !titleChips && !comparingFighters && !includeWomen && selectedDivision === "all"
+    && statsSince === "all" && statsUntil === "all" && boutType === "all" && cardPosition === "all" && scheduledRounds === "all"
+    && oppositionSource === "all" && oppositionWhen === "atTime" && actionType === "significantStrikes" && actionMinimumAttempts === 1
+    && [streakByMethod, lossStreakMethod, divisionWinMethod, divisionLossMethod, championWinMethod,
+      titleWinMethod, titleLossMethod, titleDefenseMethod, failedDefenseMethod].every(method => method === "all");
+  const cached = opening ? openingPool.get(index) : undefined;
+  const toAggregate = cached ? [] : rows;
   const fighters = new Map<string, Aggregate>();
   const get = (side: IndexedSide): Aggregate | null => {
     if (!side.id) return null;
@@ -580,7 +596,7 @@ export function getStats(params: URLSearchParams): unknown {
     return stats;
   };
 
-  for (const fight of rows) {
+  for (const fight of toAggregate) {
     const elapsed = fight.elapsed;
     const decision = Boolean(fight.method?.endsWith("-DEC"));
     // Read once a bout: `row` is SQLite's own object, slow to read a key from.
@@ -1045,7 +1061,7 @@ export function getStats(params: URLSearchParams): unknown {
   // a defense counts only when the athlete entered as a recognized undisputed
   // or interim champion and won; draws and no contests merely retain.
   const titleRowsByFighter = new Map<string, TitleRow[]>();
-  for (const fight of rows) {
+  for (const fight of toAggregate) {
     if (!fight.titleFight) continue;
     const row: TitleRow = {
       id: fight.id, title_fight: 1, title_type: fight.titleType, weight_class: fight.weightClass,
@@ -1102,8 +1118,7 @@ export function getStats(params: URLSearchParams): unknown {
     }
   }
 
-  const pool = [...fighters.values()];
-  for (const fighter of pool) {
+  for (const fighter of fighters.values()) {
     fighter.division = [...fighter.divisions.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "Unknown";
     if (recordChipMode === "divisions") {
       const counts = recordGroup === "wins" ? fighter.divisionWins : recordGroup === "losses" ? fighter.divisionLosses : fighter.divisions;
@@ -1126,6 +1141,9 @@ export function getStats(params: URLSearchParams): unknown {
     if (marketChipMode === "priced") fighter.marketChips = rankChips(fighter.marketSortedChips);
   }
 
+  const pool = cached ?? [...fighters.values()];
+  if (opening && !cached) openingPool.set(index, pool);
+  const available = includeInactiveFighters ? pool : pool.filter(fighter => activeFighterIds.has(fighter.id));
   const leaders = (
     value: (fighter: Aggregate) => number,
     detail: (fighter: Aggregate) => string,
@@ -1148,7 +1166,6 @@ export function getStats(params: URLSearchParams): unknown {
       const primary = ascending ? valueOf(a) - valueOf(b) : valueOf(b) - valueOf(a);
       return primary || (tieBreaker ? tieBreaker(b) - tieBreaker(a) : 0) || b.wins - a.wins || b.fights - a.fights || b.lastDate.localeCompare(a.lastDate);
     };
-    const available = pool.filter((fighter) => includeInactiveFighters || activeFighterIds.has(fighter.id));
     const ranked = available.filter((fighter) => {
       if (fighter.fights < minimumFights || !eligible(fighter)) return false;
       const raw = value(fighter);

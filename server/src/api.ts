@@ -578,7 +578,8 @@ async function getEvent(id: string, rankingType: RankingType): Promise<unknown |
   // A segment start is announced before the lineup is split. Until every
   // bout is placed, unknown bouts could change either broadcast window.
   const sectionsConfirmed = card.every((fight) => fight.segment != null);
-  const open = betsOpen(e.id);
+  // A completed event closes every prediction window, even for a cancelled bout.
+  const open = e.complete ? new Set<string>() : betsOpen(e.id);
   const startsAt = (f: any): number | null =>
     !sectionsConfirmed || fightIsComplete(f) || fightIsUnderway(f) ? null : estimatedStart(card, Number(f.ord) || 0, times);
 

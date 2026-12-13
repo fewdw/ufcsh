@@ -12,7 +12,7 @@ export type FailedRequest = {
   path: string;
   /** What the server logged, for a 5xx. */
   message?: string;
-  /** The request came from a link on this site: a broken link, not a probe. */
+  /** The request reported this site as its referrer. Crawlers can set it too. */
   fromSite?: boolean;
 };
 
@@ -99,8 +99,8 @@ export class ErrorLog {
     else this.db.exec(`DELETE FROM http_errors WHERE ${within}`);
   }
 
-  /** The week kept: server errors newest first; not-found addresses linked
-   *  from this site first, then the most frequent. */
+  /** The week kept: server errors newest first; same-site referrers first,
+   *  newest within that group so an old burst cannot bury a new failure. */
   list(sinceMs = KEEP_DAYS * DAY) {
     this.flush();
     const since = this.now() - sinceMs;
@@ -110,10 +110,10 @@ export class ErrorLog {
     return {
       since,
       serverErrors: read("status >= 500", "last_at DESC"),
-      notFound: read("status = 404", "from_site DESC, count DESC"),
+      notFound: read("status = 404", "(from_site > 0) DESC, CASE WHEN from_site > 0 THEN last_at END DESC, count DESC"),
       totals: {
         serverErrors: total("status >= 500"), notFound: total("status = 404"),
-        /** Not-found hits that followed a link on this site: broken links, not probes. */
+        /** Not-found hits reporting a same-site referrer. */
         notFoundFromSite: Number((this.db.prepare("SELECT COALESCE(SUM(from_site), 0) AS n FROM http_errors WHERE last_at >= ? AND status = 404").get(since) as { n: number }).n),
       },
     };
