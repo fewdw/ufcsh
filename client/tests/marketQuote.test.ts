@@ -18,6 +18,7 @@ test("Kalshi's view keeps the bout's own facts and swaps in Kalshi's price, char
   const polymarket = {
     fight: { id: "f", state: "upcoming", f1: { id: "a" }, f2: { id: "b" } }, url: "https://polymarket.com/event/x", status: "open",
     quote: { at: 1, p: 0.395 }, volume: 5, sports: { p: 0.4, at: 1 }, community: { p: 0.3, n: 10, at: 1 },
+    result: { round: 1, time: "2:00", method: "SUB", endedAt: 3000 },
     history: [{ at: 1, p: 0.39, phase: "prefight", source: "history" }], extras: [{ id: "poly" }], rounds: [], stream: true,
   } as unknown as MarketDetail;
   const view = kalshiView(polymarket, {
@@ -25,6 +26,7 @@ test("Kalshi's view keeps the bout's own facts and swaps in Kalshi's price, char
     history: [{ at: 1_000, p: 0.42, phase: "prefight", source: "history" }, { at: 6_000, p: 0.5, phase: "prefight", source: "history" }],
     extras: [{ id: "KXUFCMOV-1", outcomes: [{ name: "Yes", p: 0.3 }, { name: "No", p: 0.7 }] } as never],
   }, 6_000);
+  assert.equal(view.result, undefined);
   assert.equal(view.url, "https://kalshi.com/markets/kxufcfight/x");
   assert.deepEqual(view.history.map((point) => [point.at, point.p]), [[1_000, 0.42], [5_000, 0.39]]);
   assert.deepEqual(view.extras.map((market) => [market.id, market.outcomes[0].p]), [["KXUFCMOV-1", 0.3]]);

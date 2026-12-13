@@ -129,7 +129,9 @@ test("Riyadh uses arena time for the chart and keeps market timestamps and the f
   data.fight.id = "87d213d3fe0bfe05";
   data.rounds = [{ round: 1, at: at("21:13:57") }];
 
+  data.result = { round: 5, time: "5:00", method: "U-DEC", endedAt: at("21:42:32") };
   const model = chartModel(data);
+  assert.deepEqual(model.end, { at: at("21:32:32"), label: "Final bell · R5 5:00", estimated: false });
   assert.deepEqual(model.rounds.map((r) => r.at), [
     "21:02:45", "21:08:56", "21:15:05", "21:21:15", "21:27:32",
   ].map(at));
@@ -169,6 +171,28 @@ test("Riyadh keeps early rounds on the original clock and only adds recorded pri
   assert.deepEqual(model.initial, { from: at("15:46:47"), to: at("16:07:12") });
   assert.equal(model.domain.from, model.initial.from);
   assert.deepEqual(model.points, [early, live, data.history[3]]);
+});
+
+test("the finish uses a tracked stoppage even when the round stamp is late or absent", () => {
+  const data = detail([point(0, "live"), point(600_000, "live")], "finished");
+  data.result = { round: 2, time: "0:24", method: "KO/TKO", endedAt: start + 400_000 };
+  const expected = { at: start + 400_000, label: "KO/TKO · R2 0:24", estimated: false };
+  assert.deepEqual(chartModel(data).end, expected);
+  data.rounds = [{ round: 2, at: start + 405_000 }];
+  assert.deepEqual(chartModel(data).end, expected);
+  assert.equal(chartModel({ ...data, fight: { ...data.fight, state: "live" } }).end, null);
+});
+
+test("only the matching final round can anchor an estimated finish, and no price is invented", () => {
+  const data = detail([point(0, "live"), point(650_000, "live")], "finished");
+  data.result = { round: 2, time: "4:34", method: "SUB", endedAt: null };
+  data.rounds = [{ round: 1, at: start }];
+  assert.equal(chartModel(data).end?.at, null);
+  data.rounds.push({ round: 2, at: start + 390_000 });
+  const model = chartModel(data);
+  assert.deepEqual(model.end, { at: start + 664_000, label: "Submission · R2 4:34", estimated: true });
+  assert.equal(model.initial.to, start + 664_000);
+  assert.deepEqual(model.points, data.history);
 });
 
 test("finished history without fight capture keeps honest history instead of inventing a live window", () => {

@@ -4,15 +4,18 @@ import type { MarketFight, MarketPoint } from "./polymarket-types.ts";
 // https://d29dxerjsp82wz.cloudfront.net/api/v3/event/live/1352.json
 // The feed switched to the delayed broadcast between Andrusca's final bell
 // and the result. Only timestamps from that point need the ten minutes removed.
-function arenaTime(time: string) {
-  const at = Date.parse(`2026-12-05T${time}Z`);
-  return time > "16:04:39" ? at - 10 * 60_000 : at;
+export function arenaTime(fight: MarketFight, at: number) {
+  return fight.eventId === "a1bf037613180253" && at > Date.parse("2026-12-05T16:04:39Z")
+    ? at - 10 * 60_000
+    : at;
 }
+
+const utc = (time: string) => Date.parse(`2026-12-05T${time}Z`);
 
 function bout(complete: string, ...starts: string[]) {
   return {
-    complete: arenaTime(complete),
-    rounds: starts.map((time, i) => ({ round: i + 1, at: arenaTime(time) })),
+    complete: utc(complete),
+    rounds: starts.map((time, i) => ({ round: i + 1, at: utc(time) })),
   };
 }
 
@@ -42,8 +45,9 @@ export function riyadhMarketTiming(
   const timing = bouts[fight.id];
   if (!timing) return;
 
-  const from = timing.rounds[0].at - leadIn;
-  const to = timing.complete;
+  const rounds = timing.rounds.map(({ round, at }) => ({ round, at: arenaTime(fight, at) }));
+  const from = rounds[0].at - leadIn;
+  const to = arenaTime(fight, timing.complete);
   // Some bouts were already underway when capture switched to live. Include
   // observed prices from those minutes and keep later captures for navigation.
   const points = valid.filter(
@@ -52,5 +56,5 @@ export function riyadhMarketTiming(
       (p.phase === "live" || (p.at >= from && p.at <= to)),
   );
   if (!points.some((p) => p.at >= from && p.at <= to)) return;
-  return { rounds: timing.rounds, points, from, to };
+  return { rounds, points, from, to };
 }

@@ -744,7 +744,10 @@ async function fetchJson(url: string): Promise<unknown> {
 }
 
 /** A bout's id in the promotion's feed, by both fighters' names. */
-export type UfcFeedBout = { fightId: number; f1Name: string; f2Name: string };
+export type UfcFeedBout = {
+  fightId: number; f1Name: string; f2Name: string;
+  end?: { round: number; at: number };
+};
 /** Every judge's round card for one bout, in the feed's fighter order. */
 export type UfcFightScores = UfcFeedBout & { judges: JudgeCard[] };
 
@@ -756,8 +759,16 @@ export function parseFeedBouts(feed: unknown): UfcFeedBout[] {
   return (Array.isArray(card) ? card : []).flatMap((fight: any): UfcFeedBout[] => {
     const fightId = Number(fight?.FightId);
     const names = (Array.isArray(fight?.Fighters) ? fight.Fighters : []).map(fighterName);
-    return Number.isSafeInteger(fightId) && fightId > 0 && names.length === 2 && names[0] && names[1]
-      ? [{ fightId, f1Name: names[0], f2Name: names[1] }] : [];
+    if (!Number.isSafeInteger(fightId) || fightId < 1 || names.length !== 2 || !names[0] || !names[1]) return [];
+    const bout: UfcFeedBout = { fightId, f1Name: names[0], f2Name: names[1] };
+    // fight_complete is after the announcement. fight_over is the end of action.
+    const actions = Array.isArray(fight.FightNightTracking) ? fight.FightNightTracking : [];
+    const ends = actions.filter((a: any) => a?.Type === "fight_over");
+    const round = Number(fight.Result?.EndingRound);
+    const at = Date.parse(ends[0]?.Timestamp);
+    if (ends.length === 1 && Number.isFinite(at) && Number.isInteger(round) && round > 0)
+      bout.end = { round, at };
+    return [bout];
   });
 }
 

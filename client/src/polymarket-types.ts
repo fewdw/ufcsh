@@ -67,6 +67,8 @@ export type MarketDetail = MarketSummary & {
   historyError: string | null;
   marketCheckedAt?: number | null;
   rounds: { round: number; at: number }[];
+  /** Official fight clock and the UFC tracking timestamp, when available. */
+  result?: { round: number; time: string; method: string; endedAt: number | null };
 };
 
 /** Kalshi's read of a bout (`/api/kalshi/fights/:id`), in UFC.sh corner order. */

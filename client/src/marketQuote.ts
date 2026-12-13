@@ -74,5 +74,6 @@ export function kalshiView(data: MarketDetail, answer: KalshiDetail | null, now 
     extras: (kalshi?.extras ?? []).map((market) => staleProps ? { ...market, outcomes: market.outcomes.map((outcome) => ({ ...outcome, p: null })) } : market),
     stream: false,
     rounds: [],
+    result: undefined,
   };
 }

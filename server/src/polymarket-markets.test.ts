@@ -13,6 +13,7 @@ function fixture(
     closed?: boolean;
     today?: boolean;
     onNow?: boolean;
+    tracking?: () => Response;
   } = {},
 ) {
   const suffix = String(++serial).padStart(4, "0");
@@ -67,6 +68,7 @@ function fixture(
   const bookReads: string[] = [];
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
+    if (options.tracking && url.includes("/event/live/")) return options.tracking();
     if (failing) return new Response("upstream failed", { status: 503 });
     if (url.includes("/books")) {
       bookReads.push(String(init?.body));
@@ -304,6 +306,44 @@ test("a result that swaps the corners keeps every capture on the right fighter",
     false,
     "the old corners' source history is read again, never served twice",
   );
+});
+
+test("the chart gets the end of action from one shared card read, checked against both corners and the result", async (t) => {
+  let reads = 0;
+  const f = fixture(t, {
+    tracking: () => {
+      reads++;
+      return Response.json({ LiveEventDetail: { EventId: 555, FightCard: [{
+        FightId: 789,
+        Fighters: [
+          { Name: { FirstName: "Sam", LastName: "Vale" } },
+          { Name: { FirstName: "Alex", LastName: "North" } },
+        ],
+        Result: { EndingRound: 2 },
+        FightNightTracking: [
+          { Type: "fight_over", Timestamp: `${f.date}T20:30:00Z` },
+          { Type: "fight_complete", Timestamp: `${f.date}T20:34:00Z` },
+        ],
+      }] } });
+    },
+  });
+  db.prepare("UPDATE events SET ufc_event_id=555 WHERE id=?").run(f.event);
+  db.prepare("UPDATE fights SET round='2', time='1:02', method='SUB' WHERE id=?").run(f.id);
+  assert.equal((await f.service.detail(f.id))!.result, undefined);
+  await new Promise((resolve) => setImmediate(resolve));
+  db.prepare("UPDATE fights SET f1_outcome='win', f2_outcome='loss' WHERE id=?").run(f.id);
+  const first = (await f.service.detail(f.id))!;
+  assert.deepEqual(first.result, { round: 2, time: "1:02", method: "SUB", endedAt: null });
+  await new Promise((resolve) => setImmediate(resolve));
+  const end = async () => (await f.service.detail(f.id))!.result?.endedAt;
+  assert.equal(await end(), Date.parse(`${f.date}T20:30:00Z`));
+  db.prepare("UPDATE fights SET round='3' WHERE id=?").run(f.id);
+  assert.equal(await end(), null);
+  db.prepare("UPDATE fights SET round='2', f2_name='Wrong Fighter' WHERE id=?").run(f.id);
+  assert.equal(await end(), null);
+  assert.equal(reads, 1);
+  db.prepare("UPDATE fights SET time='5:01' WHERE id=?").run(f.id);
+  assert.equal((await f.service.detail(f.id))!.result, undefined);
 });
 
 test("a reader is answered with a price still current while the next is read, and waits when none is held", async (t) => {
