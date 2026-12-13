@@ -1,14 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
 import AccountButton from "./components/AccountButton";
 import CmdK from "./components/CmdK";
 import SearchGlyph from "./components/SearchGlyph";
 import LiveMatchup from "./components/LiveMatchup";
-import { segmentedIdle, segmentedSelected } from "./components/segmented";
+import useMediaQuery from "./useMediaQuery";
 import { ChevronDown, Moon, Shield, Sun } from "lucide-react";
 import { accountsEnabled, useAccount } from "./auth";
 import { rememberAdmin, useAdminResource, wasAdmin, type AdminSession } from "./admin";
-import { inMore, MORE_HOME } from "./moreNav";
+import { inMore } from "./moreNav";
 import { MoreGroups } from "./components/MoreNav";
 import { pageViewTracker, sendPageView, watchPageTiming } from "./pageViews";
 import { useSettings, withRanking } from "./settings";
@@ -49,7 +49,8 @@ const InfoPage = page(pages.info, module => module.default);
 const RosterPage = page(pages.roster, module => module.default);
 const NewsPage = page(pages.news, module => module.default);
 
-const NAV_ITEM = "rounded-full px-1.5 py-1.5 text-[11px] font-medium transition min-[380px]:px-2 min-[380px]:text-xs min-[420px]:px-2.5 sm:px-4 sm:text-sm";
+const NAV_ITEM = "site-link font-display";
+const WIDE_NAV = "(min-width: 64rem)";
 
 /** Admin, just before More, as a shield: listed only for the few who have it. */
 function AdminLink({ active }: { active: boolean }) {
@@ -61,19 +62,16 @@ function AdminLink({ active }: { active: boolean }) {
   const load = () => { void pages.admin().catch(() => {}); };
   return (
     <Link to="/admin" aria-label="Admin" title="Admin" aria-current={active ? "page" : undefined} onPointerEnter={load} onFocus={load} onTouchStart={load}
-      className={`${NAV_ITEM} flex items-center self-stretch ${active ? segmentedSelected : segmentedIdle}`}>
+      className={NAV_ITEM}>
       <Shield className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
     </Link>
   );
 }
 
-/** The rest of the site, one pill after the sections. From `md` up a mouse
- *  opens its groups on hover and a press opens Stats; a tap or a key opens
- *  them. On a phone they open under the button, flush with its right edge.
- *  Report sits last, under a rule: it opens the report form about the page
- *  being read rather than going anywhere. */
+/** A mouse opens the directory on hover. Touch and keyboard toggle it. */
 function MoreMenu({ pathname, active, open, setOpen, onReport }: { pathname: string; active: boolean; open: boolean; setOpen: (open: boolean) => void; onReport?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  const expanded = useMediaQuery(WIDE_NAV);
   useEffect(() => setOpen(false), [pathname, setOpen]);
   useEffect(() => {
     if (!open) return;
@@ -84,28 +82,24 @@ function MoreMenu({ pathname, active, open, setOpen, onReport }: { pathname: str
     return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
   }, [open, setOpen]);
   const wide = () => window.matchMedia("(min-width: 768px)").matches;
-  const press = (e: MouseEvent<HTMLAnchorElement>) => {
-    const pointer = (e.nativeEvent as PointerEvent).pointerType;
-    if (!wide() || pointer !== "mouse") { e.preventDefault(); setOpen(!open); }
-    else if (active) e.preventDefault();
-  };
-  return <div ref={ref} className="relative"
+  return <div ref={ref} className="relative flex"
     onPointerEnter={(e) => { if (e.pointerType === "mouse" && wide()) setOpen(true); }}
     onPointerLeave={(e) => { if (e.pointerType === "mouse") setOpen(false); }}>
-    <Link to={MORE_HOME} onClick={press} aria-expanded={open} aria-haspopup="true"
+    <button type="button" onClick={e => setOpen((wide() && (e.nativeEvent as PointerEvent).pointerType === "mouse") || !open)}
+      aria-expanded={open}
       aria-current={active ? "page" : undefined}
-      className={`${NAV_ITEM} flex items-center gap-0.5 ${open || active ? segmentedSelected : segmentedIdle}`}>
+      className={NAV_ITEM}>
       More
       <ChevronDown className={`hidden h-3.5 w-3.5 transition-transform md:block ${open ? "rotate-180" : ""}`} aria-hidden="true" />
-    </Link>
+    </button>
     {/* A thin triangle beside the button catches a pointer cutting across
         to a far link; the top padding bridges the gap below it. */}
     {open ? <div aria-hidden="true" className="absolute left-full top-0 hidden h-full w-56 [clip-path:polygon(0_0,100%_100%,0_100%)] md:block" /> : null}
     {open ? <div className="absolute right-0 top-full z-50 pt-1.5 md:left-0 md:right-auto">
-      <div className="w-max min-w-44 rounded-xl border border-zinc-200 bg-white p-2 shadow-lg">
+      <div className="max-h-[calc(100dvh-5rem)] w-max min-w-44 overflow-y-auto rounded-xl border border-zinc-200 bg-white p-2 shadow-lg">
         <MoreGroups group={(label, links) => (
           <ul key={label} aria-label={label} className="flex flex-col gap-0.5">{links}</ul>
-        )} item={(section, current) => (
+        )} item={(section, current) => expanded && (section.href === "/stats" || section.href === "/news") ? null : (
           <li key={section.href}>
             <Link to={section.href} aria-current={current ? "page" : undefined}
               className={`block whitespace-nowrap rounded-lg px-2 py-2 text-[13px] transition-colors min-[375px]:px-3 min-[375px]:text-sm ${current ? "bg-zinc-100 font-medium text-zinc-900" : "text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900"}`}>
@@ -146,30 +140,33 @@ function Header({ onSearch }: { onSearch: () => void }) {
     return () => observer.disconnect();
   }, []);
   const isRankings = pathname.startsWith("/rankings");
-  const isMore = inMore(pathname);
+  const expanded = useMediaQuery(WIDE_NAV);
+  const isMore = inMore(pathname) && !(expanded && ["/stats", "/news"].includes(pathname));
   const isAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
   // Profiles belong to no section of the nav, so none of them is lit.
   const isProfile = pathname.startsWith("/profiles");
   const links = [
     // Pointing at a section starts its code and its first data, so a tap
     // lands on it loaded.
-    { href: "/", label: "Events", active: !isRankings && !isProfile && !isMore && !isAdmin, load: () => { warmSections(settings.rankingSource); return pages.events(); } },
+    { href: "/", label: "Events", active: !isRankings && !isProfile && !inMore(pathname) && !isAdmin, load: () => { warmSections(settings.rankingSource); return pages.events(); } },
     { href: "/rankings", label: "Rankings", active: isRankings, load: () => { prefetch(withRanking("/api/rankings", settings.rankingSource)); return pages.rankings(); } },
+    ...(expanded ? [
+      { href: "/stats", label: "Stats", active: pathname === "/stats", load: pages.stats },
+      { href: "/news", label: "News", active: pathname === "/news", load: pages.news },
+    ] : []),
   ];
 
   return (
-    <header className="relative shrink-0 border-b border-zinc-200 bg-white">
+    <header className="site-header relative shrink-0">
       {/* One row, everything in normal flow: the logo and the nav on the left,
           the actions on the right, and the bout on now taking whatever is
           between them. Nothing is positioned over anything else, so no width
           can make two of them collide. */}
-      <div className="flex w-full items-center gap-1 px-2 py-2 min-[380px]:gap-1.5 min-[380px]:px-2.5 min-[420px]:gap-2 sm:gap-3 sm:px-5 sm:py-3">
-        <Link to="/" aria-label="UFC.sh home" className={`shrink-0 text-sm font-extrabold tracking-tight min-[380px]:text-[15px] min-[420px]:text-base sm:text-lg ${isDevSite ? "text-sky-500" : "text-zinc-900"}`}>
-          UFC<span className={isDevSite ? "font-bold" : "font-bold text-zinc-400"}>.sh</span>
+      <div className="site-bar mx-auto flex max-w-[112rem] items-center">
+        <Link to="/" aria-label="UFC.sh home" title={isDevSite ? "Development preview" : undefined} className="site-brand font-display">
+          UFC<span>.sh</span>
         </Link>
-        {/* The shared pill group, tightened on a phone so the row still fits a
-            320px screen with nothing clipped and nothing dropped. */}
-        <nav className="flex shrink-0 items-center gap-0.5 rounded-full bg-zinc-100 p-0.5 sm:gap-1 sm:p-1">
+        <nav className="flex self-stretch" aria-label="Main">
           {links.map((link) => (
             <Link
               key={link.href}
@@ -178,7 +175,7 @@ function Header({ onSearch }: { onSearch: () => void }) {
               onFocus={() => { void link.load().catch(() => {}); }}
               onTouchStart={() => { void link.load().catch(() => {}); }}
               aria-current={link.active ? "page" : undefined}
-              className={`${NAV_ITEM} ${link.active && !moreOpen ? segmentedSelected : segmentedIdle}`}
+              className={NAV_ITEM}
             >
               {link.label}
             </Link>
@@ -195,16 +192,16 @@ function Header({ onSearch }: { onSearch: () => void }) {
           <div ref={pillRef} className={`w-max shrink-0 ${pillFits ? "" : "invisible"}`}><LiveMatchup /></div>
         </div>
 
-        <div className="ml-auto flex shrink-0 items-center gap-0.5 min-[380px]:gap-1 sm:gap-2 md:ml-0">
+        <div className="ml-auto flex shrink-0 items-center sm:gap-2 md:ml-0">
           <button
             type="button"
             onClick={onSearch}
             aria-label="Search fighters, events and fights"
-            className="flex h-8 w-8 items-center justify-center gap-2 rounded-full border border-zinc-200 bg-white text-sm text-zinc-400 transition-colors hover:border-zinc-300 hover:text-zinc-600 sm:h-9 sm:w-auto sm:justify-start sm:py-1.5 sm:pl-3 sm:pr-3.5"
+            className="site-action flex items-center justify-center gap-2 sm:w-auto sm:px-3"
           >
-            <SearchGlyph />
-            <span className="hidden sm:inline">Search anything</span>
-            <kbd className="hidden rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400 lg:inline">⌘<span className="ml-1">K</span></kbd>
+            <SearchGlyph className="size-4" />
+            <span className="hidden text-[13px] sm:inline">Search anything</span>
+            <kbd className="ml-3 hidden rounded border border-white/20 px-1.5 py-0.5 text-[10px] font-medium lg:inline">⌘ K</kbd>
           </button>
           <button
             type="button"
@@ -212,7 +209,7 @@ function Header({ onSearch }: { onSearch: () => void }) {
             aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
             aria-pressed={dark}
             title={dark ? "Light mode" : "Dark mode"}
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-zinc-200 bg-white text-zinc-500 transition-colors hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-900 sm:h-9 sm:w-9"
+            className="site-action grid place-items-center"
           >
             {dark ? <Sun className="h-4 w-4" aria-hidden="true" /> : <Moon className="h-4 w-4" aria-hidden="true" />}
           </button>
@@ -222,7 +219,7 @@ function Header({ onSearch }: { onSearch: () => void }) {
 
       {/* `empty:hidden` keeps this strip off the page entirely on the days
           there is no card running, which is most of them. */}
-      <div className={`flex justify-center border-t border-zinc-100 px-2.5 py-1.5 empty:hidden ${pillFits ? "md:hidden" : ""}`}>
+      <div className={`flex justify-center border-t border-white/10 px-2 py-0.5 empty:hidden ${pillFits ? "md:hidden" : ""}`}>
         <LiveMatchup />
       </div>
       {accountsEnabled && reportOpen ? (

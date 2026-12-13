@@ -1,4 +1,8 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource/barlow-condensed/700.css";
+@import "@fontsource/barlow-condensed/800.css";
+@import "./masthead.css";
 
 /* Follow the app setting, including inside browsers with a dark device theme. */
 @custom-variant dark (&:where(.dark, .dark *));
@@ -11,6 +15,14 @@
    its legend. `deep` is the darker shade a bar fills with to mark the part of
    a total that was significant. */
 @theme {
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --color-accent: #ed2339;
+  --color-zinc-100: #f0f1f4;
+  --color-zinc-200: #dfe1e6;
+  --color-zinc-500: #656975;
+  --color-zinc-900: #191b22;
+  --radius-2xl: 0.625rem;
   --color-f1: #3b82f6;
   --color-f1-ink: #1e40af;
   --color-f1-soft: #dbeafe;
@@ -72,6 +84,21 @@
   --color-round-3: #3b82f6;
   --color-round-4: #2563eb;
   --color-round-5: #1d4ed8;
+}
+
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font: 800 1.875rem/1.15 var(--font-display);
+  text-transform: uppercase;
+}
+.section-title::before {
+  content: "";
+  width: 0.3rem;
+  height: 0.8em;
+  transform: skew(-12deg);
+  background: var(--color-accent);
 }
 
 html,
@@ -424,27 +451,6 @@ select:not([multiple]):not([size]) {
 .matchup-overview {
   --matchup-rule: color-mix(in srgb, currentColor 10%, transparent);
 }
-.matchup-body { padding: 0 24px 24px; }
-.matchup-hero {
-  position: relative;
-  isolation: isolate;
-  padding: 24px 0;
-  gap: 24px;
-}
-.matchup-fighter {
-  flex-direction: column;
-  text-align: center;
-  gap: 12px;
-}
-.matchup-identity { width: 100%; }
-.matchup-identity > div:first-child { justify-content: center; align-items: center; }
-.matchup-name { font-size: clamp(16px, 2cqi, 22px); line-height: 1.25; letter-spacing: -0.025em; }
-.matchup-fighter--left { --profile-ink: var(--color-f1-ink); }
-.matchup-fighter--right { --profile-ink: var(--color-f2-ink); }
-.matchup-fighter:is(:hover, :has(> a:focus-visible)) .matchup-name { color: var(--profile-ink) !important; }
-.matchup-market { gap: 8px; }
-.matchup-market > span { order: -1; font-size: 10px; font-weight: 500; letter-spacing: normal; text-transform: none; }
-.matchup-prices { margin: 0; width: 190px; max-width: 100%; }
 .matchup-comparisons {
   margin-top: 0;
   padding-top: 4px;
@@ -481,119 +487,14 @@ select:not([multiple]):not([size]) {
   overflow-wrap: normal;
 }
 @container (max-width: 57.99rem) {
-  .matchup-body { padding: 0 16px 16px; }
-  .matchup-hero { padding: 20px 0; gap: 18px 12px; }
-  .matchup-market { padding-top: 16px; border-top: 1px solid var(--matchup-rule); }
   .matchup-comparisons { gap: 0; padding: 2px 16px 8px; }
   .matchup-comparisons dl,
   .matchup-context > :is(div, button) { min-height: 30px; padding: 5px 0; }
 }
 @container (max-width: 24rem) {
-  .matchup-name { font-size: 16px; }
   .matchup-comparisons dl,
   .matchup-context > :is(div, button) > div:first-child { grid-template-columns: minmax(0, 1fr) 92px minmax(0, 1fr); gap: 5px; }
   .matchup-context > :is(div, button) > div:first-child { grid-template-columns: minmax(0, 1fr) 120px minmax(0, 1fr); }
-}
-
-/* Give the pinned identity and full-body portraits room above the fight data. */
-.matchup-top-card { flex-shrink: 0; }
-.matchup-top-card .matchup-body { padding: 0 20px; }
-.matchup-top-card .matchup-hero { padding: 20px 0; gap: 20px; }
-.matchup-top-card .matchup-fighter { gap: 8px; }
-.matchup-top-card .matchup-portrait > img { width: 56px; height: 56px; }
-.matchup-top-card .matchup-portrait > span { width: 74px; height: 112px; }
-.matchup-top-card .matchup-name { font-size: clamp(17px, 1.9cqi, 22px); line-height: 1.2; }
-.matchup-top-card .matchup-market { gap: 8px; }
-.matchup-top-card .matchup-prices { width: 216px; }
-.matchup-top-card .matchup-prices .odds-pair { box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.12); }
-@container (min-width: 58rem) {
-  .matchup-top-card .matchup-fighter--left { flex-direction: row; text-align: left; }
-  .matchup-top-card .matchup-fighter--right { flex-direction: row-reverse; text-align: right; }
-  .matchup-top-card .matchup-fighter--left .matchup-identity > div:first-child { justify-content: flex-start; }
-  .matchup-top-card .matchup-fighter--right .matchup-identity > div:first-child { justify-content: flex-end; }
-  .matchup-top-card .matchup-identity > div:first-child { flex-wrap: wrap; gap: 6px; }
-  .matchup-top-card .matchup-hero > div:not(.matchup-market) { align-self: stretch; }
-  .matchup-top-card .matchup-fighter--right .matchup-identity { text-align: right; }
-}
-@container (max-width: 57.99rem) {
-  .matchup-top-card .matchup-body { padding: 0 12px; }
-  .matchup-top-card .matchup-hero { padding: 16px 0; gap: 12px; }
-  .matchup-top-card .matchup-name { font-size: 15px; }
-  .matchup-top-card .matchup-portrait > img { width: 44px; height: 44px; }
-  .matchup-top-card .matchup-portrait > span { width: 53px; height: 80px; }
-  .matchup-top-card .matchup-market { gap: 8px; padding-top: 0; border-top: 0; }
-  /* Shrink to fit the content instead of the 216px desktop price card, so it
-     reads as a small badge sitting in the gap between the two portraits
-     rather than a third block stacked below them. */
-  .matchup-top-card .matchup-prices { width: auto; }
-  .matchup-top-card .matchup-identity > div:first-child { flex-wrap: wrap; gap: 4px; }
-}
-
-/* Between a phone and the side-by-side layout the card still stacks each
-   fighter over their name, but has the room for the full price card,
-   full-size portraits and names that read at a glance. */
-@container (min-width: 40rem) and (max-width: 57.99rem) {
-  .matchup-top-card .matchup-hero { column-gap: 24px; }
-  .matchup-top-card .matchup-name { font-size: 20px; }
-  .matchup-top-card .matchup-prices { width: 216px; }
-  .matchup-top-card .matchup-portrait > img { width: 56px; height: 56px; }
-  .matchup-top-card .matchup-portrait > span { width: 74px; height: 112px; }
-}
-
-/* Both corners share portrait, rank, name and detail rows. Optional details
-   and wrapped names can grow without moving either name independently. */
-.matchup-top-card .matchup-hero {
-  grid-template-rows: auto auto auto auto;
-  row-gap: 0;
-}
-.matchup-corner,
-.matchup-top-card .matchup-fighter {
-  display: grid;
-  grid-template-rows: subgrid;
-  grid-row: 1 / -1;
-  row-gap: 0;
-  align-self: stretch;
-}
-.matchup-top-card .matchup-fighter { grid-template-columns: minmax(0, 1fr); }
-.matchup-top-card .matchup-portrait { margin-bottom: 8px; }
-.matchup-top-card .matchup-identity {
-  display: grid;
-  grid-template-rows: subgrid;
-  grid-row: 2 / -1;
-  align-self: stretch;
-}
-.matchup-top-card .matchup-market { grid-row: 1 / -1; }
-@container (min-width: 58rem) {
-  .matchup-top-card .matchup-hero {
-    grid-template-rows: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
-  }
-  .matchup-top-card .matchup-fighter--left { grid-template-columns: auto minmax(0, 1fr); }
-  .matchup-top-card .matchup-fighter--right { grid-template-columns: minmax(0, 1fr) auto; }
-  .matchup-top-card .matchup-portrait {
-    grid-row: 1 / -1;
-    margin-bottom: 0;
-  }
-  .matchup-top-card .matchup-fighter--right .matchup-portrait { grid-column: 2; }
-  .matchup-top-card .matchup-identity { grid-row: 2 / 5; }
-  .matchup-top-card .matchup-fighter--left .matchup-identity { grid-column: 2; }
-  .matchup-top-card .matchup-fighter--right .matchup-identity { grid-column: 1; }
-}
-
-.matchup-top-card .matchup-portrait > [data-fighter-portrait] {
-  width: 145px;
-  height: 220px;
-}
-@container (max-width: 57.99rem) {
-  .matchup-top-card .matchup-portrait > [data-fighter-portrait] {
-    width: 112px;
-    height: 170px;
-  }
-}
-@container (min-width: 40rem) and (max-width: 57.99rem) {
-  .matchup-top-card .matchup-portrait > [data-fighter-portrait] {
-    width: 145px;
-    height: 220px;
-  }
 }
 
 /* Follow the app's selected theme, independently of the operating system. */

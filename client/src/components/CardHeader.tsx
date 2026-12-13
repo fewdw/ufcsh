@@ -41,8 +41,8 @@ export const CARD_STEP = "inline-flex min-h-8 items-center gap-1 rounded-full px
 /** A step inside the card navigation: larger in the phone's pill, thin in the bar. */
 export const NAV_STEP = "inline-flex h-8 items-center gap-1 rounded-full px-3 text-[13px] font-semibold transition sm:h-7 sm:px-2.5 sm:text-xs";
 
-/** Prev, the list and Next: a thin bar heading the card from a tablet up, and
- *  a pill always floating at the bottom of a phone's screen. */
+/** Prev, the list and Next: a bar above the card on tablets and a
+ *  floating dock on phones. */
 export function CardNavigation({ label, previous, center, next, className = "" }: {
   label: string;
   previous: ReactNode;
@@ -73,7 +73,7 @@ export function CardNavigation({ label, previous, center, next, className = "" }
       {createPortal(
         // Taps in quick succession are each a step, never a double-tap zoom.
         <nav aria-label={label} inert={!shown} data-dock-nav={shown ? "" : undefined}
-          className={`touch-manipulation fixed bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-zinc-200 bg-white/95 p-1 shadow-lg backdrop-blur sm:hidden [&_[data-nav-extra]]:static [&_[data-nav-extra]]:translate-y-0 [&_[data-nav-extra]]:h-8 [&_[data-nav-extra]]:w-10 ${
+          className={`touch-manipulation fixed bottom-[calc(env(safe-area-inset-bottom)+0.5rem)] left-1/2 z-40 grid w-[min(22rem,calc(100%-1.5rem))] -translate-x-1/2 grid-cols-[1fr_auto_1fr] items-center rounded-xl border border-zinc-200 bg-white/95 p-1 shadow-lg backdrop-blur sm:hidden [&>*]:h-9 [&>*]:justify-center [&>*]:rounded-lg [&>:nth-child(2)]:bg-zinc-100 dark:[&>:nth-child(2)]:bg-zinc-700 ${
             shown ? "" : "invisible"}`}>
           {previous}{center}{next}
         </nav>,

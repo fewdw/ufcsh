@@ -6,7 +6,6 @@ import Avatar from "./Avatar";
 import { preloadMatchupPortraits, warmFight } from "../warmFight";
 import { CARD_STEP } from "./CardHeader";
 import { PANEL_SHELL } from "./FightStats";
-import { segmentedSelected } from "./segmented";
 import { formatMethod, lastName } from "../format";
 import { isFightDay, liveFightId } from "../liveEvent";
 import { useSettings, withRanking } from "../settings";
@@ -23,7 +22,7 @@ const shell = PANEL_SHELL;
 export function FightRailSkeleton() {
   return (
     <aside className={`hidden w-40 shrink-0 flex-col overflow-hidden sm:flex lg:w-48 ${shell}`} aria-label="Loading fight card">
-      <div className="border-b border-zinc-200 px-2 py-2.5 text-center text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">Card</div>
+      <div className="border-b border-zinc-200 px-2 py-2.5 font-display text-center text-base font-bold uppercase tracking-wide text-zinc-900">Fight card</div>
       <div className="flex min-h-0 flex-1 flex-col gap-1 p-1.5">
         {Array.from({ length: 5 }, (_, index) => (
           <div key={index} className="grid grid-cols-2 items-center gap-3 rounded-xl bg-zinc-50 px-1.5 py-2.5" aria-hidden="true">
@@ -134,8 +133,8 @@ export function FightRail({ eventId, currentId, returnDepth, onReselect }: {
   const search = cardFightSearch(location.search);
   return (
     <aside className={`hidden w-40 shrink-0 flex-col overflow-hidden sm:flex lg:w-48 ${shell}`}>
-      <div className="border-b border-zinc-200 px-2 py-2.5 text-center text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
-        Card
+      <div className="border-b border-zinc-200 px-2 py-2.5 font-display text-center text-base font-bold uppercase tracking-wide text-zinc-900">
+        Fight card
       </div>
       <div className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto p-1.5">
         {event.fights.map((f) => {
@@ -156,10 +155,10 @@ export function FightRail({ eventId, currentId, returnDepth, onReselect }: {
               onPointerDown={() => warmFight(f, settings.rankingSource)}
               onFocus={() => warmFight(f, settings.rankingSource)}
               className={[
-                "relative grid w-full grid-cols-2 items-start gap-x-3 gap-y-2 rounded-xl border px-2 py-3 transition-colors",
+                "relative grid w-full grid-cols-2 items-start gap-x-1 gap-y-2 rounded-lg border px-1 py-2.5 transition-colors",
                 // The bout on now keeps its border whether or not it is also
                 // the matchup being read, so the two markings can coexist.
-                isCurrent ? segmentedSelected : "hover:bg-zinc-50",
+                isCurrent ? "bg-accent/6 dark:bg-accent/11 shadow-[inset_3px_0_var(--color-accent)]" : "hover:bg-zinc-50",
                 isLive ? "border-emerald-200" : "border-transparent",
               ].join(" ")}
             >
@@ -173,13 +172,13 @@ export function FightRail({ eventId, currentId, returnDepth, onReselect }: {
               <span className="flex min-w-0 flex-col items-center gap-2">
                 <Avatar src={f.f1.photo_url} name={f.f1.name} size="matchup" outcome={f.f1.outcome} />
                 <span className="flex w-full min-w-0 flex-wrap items-center justify-center gap-1">
-                  <span className={`max-w-full whitespace-normal [overflow-wrap:anywhere] text-center text-[10px] font-semibold leading-tight ${isCurrent ? "text-zinc-900" : "text-zinc-600"}`}>{lastName(f.f1.name)}</span>
+                  <span className={`max-w-full whitespace-normal [overflow-wrap:anywhere] font-display text-center text-xs font-bold uppercase leading-tight lg:text-[13px] ${isCurrent ? "text-zinc-900" : "text-zinc-600"}`}>{lastName(f.f1.name)}</span>
                 </span>
               </span>
               <span className="flex min-w-0 flex-col items-center gap-2">
                 <Avatar src={f.f2.photo_url} name={f.f2.name} size="matchup" outcome={f.f2.outcome} />
                 <span className="flex w-full min-w-0 flex-wrap items-center justify-center gap-1">
-                  <span className={`max-w-full whitespace-normal [overflow-wrap:anywhere] text-center text-[10px] font-semibold leading-tight ${isCurrent ? "text-zinc-900" : "text-zinc-600"}`}>{lastName(f.f2.name)}</span>
+                  <span className={`max-w-full whitespace-normal [overflow-wrap:anywhere] font-display text-center text-xs font-bold uppercase leading-tight lg:text-[13px] ${isCurrent ? "text-zinc-900" : "text-zinc-600"}`}>{lastName(f.f2.name)}</span>
                 </span>
               </span>
               {f1Method || f2Method ? (
@@ -279,12 +278,10 @@ export function FightStrip({ eventId, currentId, returnDepth, onReselect, classN
               aria-current={isCurrent ? "page" : undefined}
               aria-label={`${f.f1.name} vs ${f.f2.name}${isLive ? ", live now" : ""}`}
               onPointerDown={() => warmFight(f, settings.rankingSource)}
-              // Each bout is a panel like any other; the open one only draws
-              // its outline a shade darker, as a selected row does.
               // Faces only: the names are in the link's label and title.
               title={`${f.f1.name} vs ${f.f2.name}`}
-              className={`relative flex shrink-0 items-center gap-2 rounded-2xl border bg-white p-2 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${
-                isLive ? "border-emerald-300" : isCurrent ? "border-zinc-400" : "border-zinc-200"}`}
+              className={`relative flex shrink-0 items-center gap-2 rounded-lg border bg-white p-2 ${
+                isLive ? "border-emerald-300" : "border-zinc-200"} ${isCurrent ? "shadow-[inset_0_-3px_var(--color-accent)]" : ""}`}
             >
               {isLive ? <span className="live-dot absolute left-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" /> : null}
               {[f.f1, f.f2].map((side) => (

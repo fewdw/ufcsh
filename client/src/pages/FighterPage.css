@@ -1,0 +1,28 @@
+/* Keep the two stripes behind the portrait even when the name wraps. */
+.fighter-portrait::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 -25%;
+  transform: skewX(-16deg);
+  transform-origin: top right;
+  background: linear-gradient(to left,
+    var(--color-accent) 1.5%, transparent 1.5% 4%,
+    var(--color-accent) 4% 8%, transparent 8% 12%, #a51c2c 12%, #481321
+  );
+}
+
+.fighter-portrait [data-fighter-portrait] {
+  position: absolute;
+  top: 0.75rem;
+  width: 115%;
+  height: auto;
+  aspect-ratio: 460 / 700;
+}
+
+/* A missing cutout falls back to a round avatar. */
+.fighter-portrait > img {
+  max-width: 85%;
+  height: auto;
+  aspect-ratio: 1;
+}

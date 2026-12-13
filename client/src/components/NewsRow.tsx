@@ -39,7 +39,7 @@ export default function NewsRow({ story, fighterId, summaries }: { story: NewsSt
   return (
     <article className="border-t border-zinc-100 py-3.5 first:border-t-0 not-dark:border-zinc-200">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] leading-4">
-        <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-zinc-900">
+        <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#b71428] dark:text-[#ff7a88]">
           {story.source}
           {also ? <span className="ml-1 font-medium normal-case tracking-normal text-zinc-400" title={`Also ${also}`} aria-label={`also ${also}`}>+{story.also.length}</span> : null}
         </span>
@@ -54,11 +54,11 @@ export default function NewsRow({ story, fighterId, summaries }: { story: NewsSt
             {story.event.name}
           </Link>
         ) : null}
-        <time dateTime={new Date(story.published_at).toISOString()} title={exactTime(story.published_at) ?? undefined} className="tabular-nums text-zinc-400">
+        <time dateTime={new Date(story.published_at).toISOString()} title={exactTime(story.published_at) ?? undefined} className="ml-auto tabular-nums text-zinc-500">
           {age(story.published_at)}
         </time>
       </div>
-      <h3 className="mt-1.5 text-[15px] font-semibold leading-snug sm:text-[16px]">
+      <h3 className="mt-1.5 text-base font-bold leading-snug tracking-tight sm:text-lg">
         <a href={story.url} {...external} className="text-zinc-950 decoration-zinc-400 decoration-1 underline-offset-[5px] hover:underline">{story.title}</a>
       </h3>
       {summaries && story.summary ? <Summary text={story.summary} /> : null}

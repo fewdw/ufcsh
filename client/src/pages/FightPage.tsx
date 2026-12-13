@@ -32,7 +32,7 @@ import FighterPortrait from "../components/FighterPortrait";
 import { resultDot } from "../resultDots";
 import MatchupOdds, { OddsFormatTabs, OddsMarkets } from "../components/MatchupOdds";
 import { hasOddsMarkets } from "../oddsLayout";
-import { segmentedGroup, segmentedIdle, segmentedSelected, segmentedTab } from "../components/segmented";
+import "./FightPage.css";
 import {
   CareerProfile,
   CHART_TEXT,
@@ -51,7 +51,7 @@ import { cardFightSearch, useRouteScrollRestoration, useTabBarAnchor } from "../
 import { SITE_URL, useSeo } from "../seo";
 import { useSettings, withRanking } from "../settings";
 import { scoreableRoundCount } from "../scoring";
-import { CLOSE_BUTTON, CLOSE_ICON, RESULT_PILL } from "../ui";
+import { CLOSE_ICON, RESULT_PILL } from "../ui";
 import { useShortcutNav } from "../shortcuts";
 import { BONUS_TAG, FIGHT_BONUS, PERF_AWARD } from "../bonus";
 import OppositionDetails from "../components/OppositionDetails";
@@ -128,14 +128,8 @@ function WeightClassLabel({ fight }: { fight: Matchup }) {
   const tournament = belt === "tuf" || belt === "tournament";
   return (
     <span
-      className={`inline-flex flex-col items-center text-balance rounded-xl border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[9px] uppercase leading-[13px] tracking-[0.05em] @[30rem]:flex-row @[30rem]:rounded-full @[30rem]:px-2.5 @[30rem]:text-[10px] @[30rem]:leading-4 @[30rem]:tracking-[0.14em] ${
-        belt === "interim"
-          ? "font-bold text-belt-interim"
-          : belt
-            ? tournament
-              ? "font-semibold text-zinc-600"
-              : "font-bold text-belt"
-            : "font-semibold text-zinc-500"
+      className={`inline-flex flex-col items-center text-balance text-[10px] font-bold uppercase leading-tight tracking-[0.08em] @[30rem]:text-xs ${
+        belt === "interim" ? "text-slate-300" : belt && !tournament ? "text-amber-300" : "text-white"
       }`}
     >
       {belt === "tuf" ? "TUF Tournament" : belt === "tournament" ? "Tournament" : (
@@ -145,7 +139,7 @@ function WeightClassLabel({ fight }: { fight: Matchup }) {
           {belt ? " Title" : ""}
         </>
       )}
-      {fight.scheduled_rounds ? <span className="whitespace-nowrap text-zinc-400 @[30rem]:ml-1.5">{roundsLabel(fight.scheduled_rounds)}</span> : null}
+      {fight.scheduled_rounds ? <span className="mt-0.5 whitespace-nowrap text-[10px] font-medium text-slate-300">{roundsLabel(fight.scheduled_rounds)}</span> : null}
     </span>
   );
 }
@@ -187,13 +181,9 @@ function FighterHero({
   const change = boutChange(side);
   const fotn = !!bonuses?.fotn;
   const perf = bonuses?.perf && side.outcome === "win" ? bonuses.perf_kind ?? "perf" : null;
-  const className = `matchup-fighter matchup-fighter--${align} group flex min-w-0 flex-col items-center gap-3 text-center @[58rem]:gap-4 ${
-    align === "right"
-      ? "@[58rem]:flex-row-reverse @[58rem]:text-right"
-      : "@[58rem]:flex-row @[58rem]:text-left"
-  }`;
+  const className = `matchup-fighter matchup-fighter--${align}`;
   const content = <>
-      <div className="matchup-portrait flex shrink-0 flex-col items-center gap-1.5">
+      <div className="matchup-portrait">
         {portrait === "full" ? (
           <FighterPortrait
             src={side.photo_full_url}
@@ -213,19 +203,19 @@ function FighterHero({
           <Avatar src={side.photo_url} name={side.name} size="lg" outcome={side.outcome} />
         )}
       </div>
-      <div className="matchup-identity min-w-0">
-        {/* Rank and awards sit on their own line above the name, so a long
-            name never pushes the badge onto a line of its own. */}
-        <div className={`flex items-center justify-center gap-1.5 ${rankingBadge ? "mb-1.5" : ""}`}>{rankingBadge}</div>
-        <div className={`matchup-name text-balance font-semibold transition-[filter] ${side.outcome === "loss" ? "text-zinc-400" : align === "left" ? "text-f1 group-hover:brightness-90" : "text-f2 group-hover:brightness-90"}`}>
+      <div className="matchup-identity">
+        <div className="matchup-insignia">
+          {rankingBadge}
+          {side.country_code || side.country ? <Flag code={side.country_code} name={side.country} className="text-sm" /> : null}
+        </div>
+        <div className={`matchup-name font-display ${side.outcome === "loss" ? "text-slate-300" : "text-white"}`}>
           {side.name}
-          {side.country_code || side.country ? <Flag code={side.country_code} name={side.country} className="ml-1.5 inline-block align-[-0.05em] text-[0.85em]" /> : null}
         </div>
         <div className="min-w-0">
-          {side.nickname ? <div className="mt-0.5 text-xs text-zinc-400">“{side.nickname}”</div> : null}
+          {side.nickname ? <div className="mt-1 text-xs wrap-anywhere text-slate-300">“{side.nickname}”</div> : null}
           {/* The whole note opens the replaced fighter's profile, when they have one. */}
-          {change ? <div className="mt-1 text-balance text-xs font-medium text-sky-700">
-            {change.id ? <Link to={`/fighters/${change.id}`} className="pointer-events-auto relative transition hover:text-sky-900 dark:hover:text-sky-200">
+          {change ? <div className="mt-1 text-balance text-xs font-medium text-sky-200">
+            {change.id ? <Link to={`/fighters/${change.id}`} className="pointer-events-auto relative transition hover:text-white">
               {change.full}{"\u00a0"}<span aria-hidden="true">↗</span>
             </Link> : change.full}
           </div> : null}
@@ -255,7 +245,7 @@ function FighterHero({
   // it (the fighter they replaced) can sit on top without nesting links.
   return side.profile_eligible
     ? <div className={`${className} relative`}>
-      <Link to={`/fighters/${side.id}`} aria-label={`View ${side.name}’s fighter profile`} className="absolute inset-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900" />
+      <Link to={`/fighters/${side.id}`} aria-label={`View ${side.name}’s fighter profile`} className="absolute inset-0 rounded-lg focus-visible:outline-2 focus-visible:outline-white" />
       <div className="pointer-events-none contents">{content}</div>
     </div>
     : <div className={className}>{content}</div>;
@@ -751,7 +741,7 @@ function MatchupTabs({ tabs, current, live, onSelect }: { tabs: MatchupTab[]; cu
     refs.current.get(tab)?.focus();
   };
   return (
-    <div role="tablist" aria-label="Matchup sections" className={`${segmentedGroup} w-full`}>
+    <div role="tablist" aria-label="Matchup sections" className="matchup-tabs font-display">
       {tabs.map((tab, index) => (
         <button
           key={tab}
@@ -764,7 +754,7 @@ function MatchupTabs({ tabs, current, live, onSelect }: { tabs: MatchupTab[]; cu
           tabIndex={tab === current ? 0 : -1}
           onClick={() => onSelect(tab)}
           onKeyDown={(event) => move(event, index)}
-          className={`${segmentedTab} ${tab === current ? segmentedSelected : segmentedIdle}`}
+          className={`flex-auto transition-colors ${tab === current ? "text-zinc-900" : "text-zinc-500 hover:text-zinc-900"}`}
         >
           {tab === "fight" && live ? "Live" : TAB_LABEL[tab]}
         </button>
@@ -1010,82 +1000,60 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
             <FightStrip eventId={fight.event.id} currentId={fightId} returnDepth={eventReturnDepth} className="sm:hidden"
               onReselect={toTop} />
 
-            <section data-photo-view={bigPortraits ? "full" : "face"} className={`matchup-top-card matchup-overview @container relative overflow-hidden ${shell}`}>
+            <section data-photo-view={bigPortraits ? "full" : "face"} className="matchup-top-card @container relative shrink-0 overflow-hidden rounded-2xl">
               <button type="button" onClick={closeFight} aria-label="Close matchup and return to card" title="Close matchup (Esc)" aria-keyshortcuts="Escape"
-                className={`absolute right-2 top-2 z-10 max-sm:hidden ${CLOSE_BUTTON}`}>
+                className="absolute right-1 top-1 z-10 grid size-9 place-items-center rounded-full bg-black/30 text-white hover:bg-black/60 max-sm:hidden">
                 <X className={CLOSE_ICON} aria-hidden="true" />
               </button>
 
-              <div className="matchup-body px-5 py-5">
-                {/* The two heroes and the price sit on one line, the price
-                    between them, at every width — narrow down to a compact
-                    badge rather than dropping to a row of its own, so it
-                    keeps the gap between the two portraits instead of
-                    pushing the card taller. The panels that compare the
-                    fighters run underneath at full width; keeping the
-                    comparisons out of the middle column is what stops a long
-                    name or "Former champion" from being clipped while the
-                    space either side of the card goes unused. */}
-                <div className="matchup-hero grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-1.5 @[58rem]:gap-6">
-                  <div className="matchup-corner col-start-1 min-w-0">
-                    <FighterHero side={fight.f1} align="left" bonuses={fight.bonuses} result={result} portrait={portraitOf(fight.f1)} onPortraitError={portraitUnavailable(fight.f1)} past={fight.status === "past"} />
-                  </div>
-                  {/* The centre column shares the portraits' padded height:
-                      label, odds and Polymarket stack from the top, each 8px
-                      apart like weight class and referee, whichever are
-                      present; tall portraits leave their slack below. With no
-                      label the stack centres between the portraits. */}
-                  <div className={`matchup-market col-start-2 row-start-1 flex w-auto max-w-[8.5rem] flex-col items-center ${labelled || referee ? "justify-start" : "justify-center"} self-stretch text-center @[30rem]:max-w-[16rem] @[58rem]:max-w-[19rem]`}>
-                    {labelled || referee ? (
-                      <div className="flex flex-col items-center">
-                        {labelled ? <div><WeightClassLabel fight={fight} /></div> : null}
-                        {referee ? (
-                          <div className={`${labelled ? "mt-2 " : ""}text-[10px] text-zinc-500`} title="Referee">
-                            {fight.officials?.referee?.slug
-                              ? <Link to={`/referees/${fight.officials.referee.slug}`} title="Referee: every bout they have worked" className="transition hover:text-zinc-900 dark:hover:text-zinc-100">{referee} <span aria-hidden="true">↗</span></Link>
-                              : referee}
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    {fight.odds?.f1.close || fight.odds?.f2.close || fight.odds?.props ? (
-                      <div className="matchup-prices">
-                        <MatchupOdds key={fight.id} f1={fight.odds?.f1.close} f2={fight.odds?.f2.close}
-                          f1Open={fight.odds?.f1.open} f2Open={fight.odds?.f2.open}
-                          f1Name={fight.f1.name} f2Name={fight.f2.name}
-                          props={fight.odds?.props}
-                          kalshiLine={Boolean(fight.odds?.source_url?.startsWith("https://kalshi.com/"))}
-                          fightId={betFightId(fight, fight.status !== "upcoming")} />
-                      </div>
-                    ) : null}
-                    {!fight.potential && live && fight.f1.outcome == null && fight.f2.outcome == null
-                      ? settings.predictionMarket === "kalshi"
-                        // Kalshi is read up to the bell: no pill once the bout is on.
-                        ? fight.in_progress ? null : <KalshiTeaser fightId={fight.id} kalshi={fight.odds?.kalshi} f1Name={fight.f1.name} f2Name={fight.f2.name} />
-                        : <MarketTeaser fightId={fight.id} eventId={fight.event.id} /> : null}
-                  </div>
-                  <div className="matchup-corner col-start-3 min-w-0">
-                    <FighterHero side={fight.f2} align="right" bonuses={fight.bonuses} result={result} portrait={portraitOf(fight.f2)} onPortraitError={portraitUnavailable(fight.f2)} past={fight.status === "past"} />
-                  </div>
+              <div className="matchup-hero">
+                <FighterHero side={fight.f1} align="left" bonuses={fight.bonuses} result={result} portrait={portraitOf(fight.f1)} onPortraitError={portraitUnavailable(fight.f1)} past={fight.status === "past"} />
+                <div className="matchup-market">
+                  <span aria-hidden="true" className={`font-display -skew-x-12 text-2xl leading-none font-extrabold text-white @[30rem]:text-4xl ${fight.odds?.props ? "@max-[30rem]:hidden" : ""}`}>VS</span>
+                  {labelled || referee ? (
+                    <div className="flex flex-col items-center">
+                      {labelled ? <div><WeightClassLabel fight={fight} /></div> : null}
+                      {referee ? (
+                        <div className={`${labelled ? "mt-2 " : ""}text-[10px] text-slate-300`} title="Referee">
+                          {fight.officials?.referee?.slug
+                            ? <Link to={`/referees/${fight.officials.referee.slug}`} title="Referee: every bout they have worked" className="transition hover:text-white">{referee} <span aria-hidden="true">↗</span></Link>
+                            : referee}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {fight.odds?.f1.close || fight.odds?.f2.close || fight.odds?.props ? (
+                    <div className="matchup-prices">
+                      <MatchupOdds key={fight.id} f1={fight.odds?.f1.close} f2={fight.odds?.f2.close}
+                        f1Open={fight.odds?.f1.open} f2Open={fight.odds?.f2.open}
+                        f1Name={fight.f1.name} f2Name={fight.f2.name}
+                        props={fight.odds?.props}
+                        kalshiLine={Boolean(fight.odds?.source_url?.startsWith("https://kalshi.com/"))}
+                        fightId={betFightId(fight, fight.status !== "upcoming")} />
+                    </div>
+                  ) : null}
+                  {!fight.potential && live && fight.f1.outcome == null && fight.f2.outcome == null
+                    ? settings.predictionMarket === "kalshi"
+                      // Kalshi is read up to the bell: no pill once the bout is on.
+                      ? fight.in_progress ? null : <KalshiTeaser fightId={fight.id} kalshi={fight.odds?.kalshi} f1Name={fight.f1.name} f2Name={fight.f2.name} />
+                      : <MarketTeaser fightId={fight.id} eventId={fight.event.id} /> : null}
                 </div>
-                {/* Yearly awards honour the bout, so they sit under both corners,
-                    drawn up into the hero's own bottom padding. */}
-                {fight.awards?.length ? (
-                  <div className="-mt-2 flex flex-wrap justify-center gap-1 pb-4">
-                    {fight.awards.map((award) => (
-                      <Link key={award.category} to="/awards" title="Sherdog Year-End Awards" className={BONUS_TAG.replace("cursor-default", "transition hover:bg-amber-300")}>{award.label} {award.period}</Link>
-                    ))}
-                  </div>
-                ) : null}
-
+                <FighterHero side={fight.f2} align="right" bonuses={fight.bonuses} result={result} portrait={portraitOf(fight.f2)} onPortraitError={portraitUnavailable(fight.f2)} past={fight.status === "past"} />
               </div>
+              {/* Yearly awards honour the bout, so they sit under both corners,
+                  drawn up into the hero's own bottom padding. */}
+              {fight.awards?.length ? (
+                <div className="-mt-2 flex flex-wrap justify-center gap-1 pb-4">
+                  {fight.awards.map((award) => (
+                    <Link key={award.category} to="/awards" title="Sherdog Year-End Awards" className={BONUS_TAG.replace("cursor-default", "transition hover:bg-amber-300")}>{award.label} {award.period}</Link>
+                  ))}
+                </div>
+              ) : null}
             </section>
             </div>
 
             {tabs.length > 1 ? (
-              // The same segmented control the sidebar filters use, on the
-              // same white panel it sits on there.
-              <div ref={tabBar} className={`${shell} p-1.5`}>
+              <div ref={tabBar} className={`${shell} overflow-hidden`}>
                 <MatchupTabs tabs={tabs} current={tab} live={live} onSelect={selectTab} />
               </div>
             ) : null}

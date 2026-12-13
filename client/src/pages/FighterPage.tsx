@@ -23,7 +23,7 @@ import { savedOff, savedSummaries } from "../newsPreferences";
 import { PanelHeading } from "../components/FightStats";
 import { SITE_URL, useSeo } from "../seo";
 import { useRememberedState, useRouteScrollRestoration, useTabBarAnchor } from "../navigationState";
-import { segmentedGroup, segmentedIdle, segmentedSelected, segmentedTab } from "../components/segmented";
+import "./FighterPage.css";
 import { outsideFighterUrl, useSettings, withRanking } from "../settings";
 import { careerBands, fightProgram, type CareerBand } from "../fighterTimeline";
 
@@ -73,7 +73,7 @@ function OpponentForm({ form }: { form: NonNullable<HistoryRow["opponent_form"]>
 
 /** One record as a wheel: wins counterclockwise from 12, losses clockwise, with
  *  the method split listed beside it. */
-function RecordWheel({ history, scope, record }: { history: (HistoryRow | ProfessionalHistoryRow)[]; scope: "ufc" | "all"; record: string }) {
+function RecordWheel({ history, scope }: { history: (HistoryRow | ProfessionalHistoryRow)[]; scope: "ufc" | "all" }) {
   const bouts = history.filter((fight) => !fight.upcoming && fight.outcome !== null);
   const methodGroup = (method: string | null) => {
     const normalized = method?.trim().toUpperCase() ?? "";
@@ -119,59 +119,55 @@ function RecordWheel({ history, scope, record }: { history: (HistoryRow | Profes
     return `${segment.color} ${start}% ${position}%`;
   }).join(", ");
 
+  if (!bouts.length) return null;
   return (
-    <div className="flex min-w-0 flex-col items-center gap-2">
-      <div className="text-sm font-semibold tabular-nums text-zinc-900" title={scope === "ufc" ? "Current UFC-only record" : "Current verified complete professional record"}>
-        <span className="text-[10px] font-bold text-zinc-400">{scope === "ufc" ? "UFC" : "PRO"}</span> {record}
+    <div className="flex min-w-0 flex-col items-center gap-2 @[35rem]:flex-row @[35rem]:gap-3">
+      <div
+        className="grid h-16 w-16 shrink-0 place-items-center rounded-full @[35rem]:h-20 @[35rem]:w-20"
+        style={{ background: `conic-gradient(from 0deg, ${gradient})` }}
+        role="img"
+        aria-label={`${bouts.length} ${scope === "ufc" ? "UFC" : "professional"} bouts by result and method`}
+      >
+        <div className="grid h-10 w-10 place-items-center rounded-full bg-white text-center shadow-[0_0_0_1px_rgba(0,0,0,0.04)] @[35rem]:h-12 @[35rem]:w-12">
+          <span className="text-sm font-semibold tabular-nums text-zinc-900">{bouts.length}<span className="block text-[8px] font-bold uppercase tracking-wider text-zinc-400">{scope === "ufc" ? "UFC" : "PRO"}</span></span>
+        </div>
       </div>
-      {bouts.length ? <div className="flex flex-col items-center gap-2 sm:flex-row sm:gap-3">
-        <div
-          className="grid h-16 w-16 shrink-0 place-items-center rounded-full sm:h-20 sm:w-20"
-          style={{ background: `conic-gradient(from 0deg, ${gradient})` }}
-          role="img"
-          aria-label={`${bouts.length} ${scope === "ufc" ? "UFC" : "professional"} bouts by result and method`}
-        >
-          <div className="grid h-10 w-10 place-items-center rounded-full bg-white text-center shadow-[0_0_0_1px_rgba(0,0,0,0.04)] sm:h-12 sm:w-12">
-            <span className="text-sm font-semibold tabular-nums text-zinc-900">{bouts.length}<span className="block text-[8px] font-bold uppercase tracking-wider text-zinc-400">{scope === "ufc" ? "UFC" : "PRO"}</span></span>
+      <div>
+        <div className="grid grid-cols-2 gap-x-1.5 @[22rem]:gap-x-4">
+          <div>
+            <div className="mb-1 text-[8px] font-bold uppercase tracking-wider text-emerald-700">
+              Wins ({winRows.reduce((total, segment) => total + segment.count, 0)})
+            </div>
+            {winRows.map((segment) => (
+              <div key={segment.key} className="flex items-center gap-1 @[22rem]:gap-1.5 text-[9px] @[22rem]:text-[10px] leading-4 text-zinc-500">
+                <span className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: segment.color }} />
+                <span className="whitespace-nowrap"><strong className="font-semibold text-zinc-700">{segment.count}</strong> {segment.label}</span>
+              </div>
+            ))}
+          </div>
+          <div>
+            <div className="mb-1 text-[8px] font-bold uppercase tracking-wider text-rose-700">
+              Losses ({lossRows.reduce((total, segment) => total + segment.count, 0)})
+            </div>
+            {lossRows.map((segment) => (
+              <div key={segment.key} className="flex items-center gap-1 @[22rem]:gap-1.5 text-[9px] @[22rem]:text-[10px] leading-4 text-zinc-500">
+                <span className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: segment.color }} />
+                <span className="whitespace-nowrap"><strong className="font-semibold text-zinc-700">{segment.count}</strong> {segment.label}</span>
+              </div>
+            ))}
           </div>
         </div>
-        <div>
-          <div className="grid grid-cols-2 gap-x-4">
-            <div>
-              <div className="mb-1 text-[8px] font-bold uppercase tracking-wider text-emerald-700">
-                Wins ({winRows.reduce((total, segment) => total + segment.count, 0)})
+        {extras.some((segment) => segment.count > 0) ? (
+          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 border-t border-zinc-100 pt-1.5">
+            {extras.filter((segment) => segment.count > 0).map((segment) => (
+              <div key={segment.key} className="flex items-center gap-1 @[22rem]:gap-1.5 text-[9px] @[22rem]:text-[10px] text-zinc-500">
+                <span className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: segment.color }} />
+                <span>{segment.count} {segment.count === 1 ? segment.one : segment.label}</span>
               </div>
-              {winRows.map((segment) => (
-                <div key={segment.key} className="flex items-center gap-1.5 text-[9px] leading-4 text-zinc-500">
-                  <span className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: segment.color }} />
-                  <span className="whitespace-nowrap"><strong className="font-semibold text-zinc-700">{segment.count}</strong> {segment.label}</span>
-                </div>
-              ))}
-            </div>
-            <div>
-              <div className="mb-1 text-[8px] font-bold uppercase tracking-wider text-rose-700">
-                Losses ({lossRows.reduce((total, segment) => total + segment.count, 0)})
-              </div>
-              {lossRows.map((segment) => (
-                <div key={segment.key} className="flex items-center gap-1.5 text-[9px] leading-4 text-zinc-500">
-                  <span className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: segment.color }} />
-                  <span className="whitespace-nowrap"><strong className="font-semibold text-zinc-700">{segment.count}</strong> {segment.label}</span>
-                </div>
-              ))}
-            </div>
+            ))}
           </div>
-          {extras.some((segment) => segment.count > 0) ? (
-            <div className="mt-1.5 flex gap-3 border-t border-zinc-100 pt-1.5">
-              {extras.filter((segment) => segment.count > 0).map((segment) => (
-                <div key={segment.key} className="flex items-center gap-1.5 text-[9px] text-zinc-500">
-                  <span className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: segment.color }} />
-                  <span>{segment.count} {segment.count === 1 ? segment.one : segment.label}</span>
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      </div> : null}
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -749,17 +745,58 @@ function Records({ records }: { records: FighterRecord[] }) {
   );
 }
 
-/** Height, reach and the rest as small labelled tiles; birthplace, the one
- *  long value, takes a row of its own. */
-function BioGrid({ bio, className = "" }: { bio: [string, ReactNode][]; className?: string }) {
-  if (!bio.length) return null;
-  const wide: Record<string, string> = { Bonuses: "col-span-full @[56rem]:col-span-2", Born: "col-span-full @[56rem]:col-span-4" };
+function FighterIdentity({ fighter }: { fighter: FighterProfile }) {
+  const { ranking } = fighter;
   return (
-    <dl className={`grid grid-cols-3 gap-x-4 gap-y-2.5 @[56rem]:grid-cols-6 ${className}`}>
+    <div className="relative isolate grid min-h-36 grid-cols-[min(34%,13rem)_1fr] items-center gap-3 overflow-hidden bg-linear-to-br from-[#292b34] to-[#101115] text-white">
+      <div className="fighter-portrait relative grid place-items-center self-stretch">
+        <FighterPortrait src={fighter.photo_full_url} headshot={fighter.photo_url} name={fighter.name} size="profile" glow={false} />
+      </div>
+      <div className="col-start-2 min-w-0 py-4 pr-3 @[30rem]:py-6 @[30rem]:pr-6">
+        <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
+          <Flag code={fighter.country_code} name={fighter.country} className="text-lg" />
+          {ranking ? (
+            <span title="Current ranking from the source chosen on the Rankings page"
+              className="text-[11px] font-bold uppercase tracking-wide text-zinc-200">
+              <span className={ranking.rank === "C" ? "text-amber-300" : "text-white"}>
+                {ranking.rank === "C" ? "Champion" : ranking.rank === "IC" ? "Interim champion" : `#${ranking.rank}`}
+              </span> · {ranking.division}
+            </span>
+          ) : null}
+        </div>
+        <h1 className="font-display text-[clamp(1.875rem,9cqw,3.75rem)] leading-[0.98] font-extrabold text-balance uppercase [overflow-wrap:anywhere]">
+          {fighter.name}
+        </h1>
+        {fighter.nickname ? <div className="mt-1.5 text-sm font-medium text-white/80">“{fighter.nickname}”</div> : null}
+        <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-white/15 pt-2 tabular-nums @[30rem]:mt-4 @[30rem]:gap-x-6">
+          <span title={fighter.record_verified ? "Current verified complete professional record" : "Professional record"}>
+            <span className="text-[10px] font-bold tracking-wider text-white/80">PRO</span>{" "}
+            <strong className="font-display text-xl leading-none @[30rem]:text-2xl">{fighter.record}</strong>
+          </span>
+          <span title="Current UFC-only record">
+            <span className="text-[10px] font-bold tracking-wider text-white/80">UFC</span>{" "}
+            <strong className="font-display text-xl leading-none @[30rem]:text-2xl">{fighter.ufc_record}</strong>
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BioGrid({ bio }: { bio: [string, ReactNode][] }) {
+  if (!bio.length) return null;
+  const wide: Record<string, string> = { Bonuses: "col-span-full @[40rem]:col-span-3", Born: "col-span-full @[40rem]:col-span-3" };
+  return (
+    <dl className="grid grid-cols-3 gap-x-3 gap-y-3 @[40rem]:grid-cols-6">
       {bio.map(([label, value]) => (
         <div key={label} className={`min-w-0 ${wide[label] ?? ""}`} title={label === "Age" ? "Current age today" : undefined}>
-          <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">{label}</dt>
-          <dd className="text-sm font-medium tabular-nums text-zinc-800">{value}</dd>
+          <dt className="font-display text-xs font-bold uppercase tracking-wide text-zinc-500">
+            {label === "5-round fights" ? <>
+              <span className="@[22rem]:hidden">5-rd fights</span>
+              <span className="hidden @[22rem]:inline">{label}</span>
+            </> : label}
+          </dt>
+          <dd className="text-[13px] font-semibold tabular-nums text-zinc-900 @[25rem]:text-sm">{value}</dd>
         </div>
       ))}
     </dl>
@@ -797,19 +834,19 @@ function BonusTally({ fight, perf, against }: { fight: number; perf: number; aga
 type ProfileTab = "fights" | "stats" | "records" | "news";
 const TAB_LABELS: Record<ProfileTab, string> = { fights: "Fights", stats: "Stats", records: "Records", news: "News" };
 
-/** The section switch, styled like the matchup tabs: every section on a
+/** The section switch: every section on a
  *  narrow window; on a wide one the stats have a column of their own, so it
  *  only switches the other column between fights, records and news. */
 function ProfileTabs({ tabs, current, onSelect, news, className }: {
   tabs: ProfileTab[]; current: ProfileTab; onSelect: (tab: ProfileTab, button: HTMLElement) => void; news: number | null; className: string;
 }) {
   return (
-    <div className={`${shell} p-1.5 ${className}`}>
-      <div role="tablist" aria-label="Fighter sections" className={`${segmentedGroup} w-full`}>
+    <div className={`${shell} px-2 ${className}`}>
+      <div role="tablist" aria-label="Fighter sections" className="flex w-full">
         {tabs.map((key) => (
           <button key={key} type="button" role="tab" aria-selected={key === current} onClick={(event) => onSelect(key, event.currentTarget)}
-            className={`${segmentedTab} ${key === current ? segmentedSelected : segmentedIdle}`}>
-            {TAB_LABELS[key]}{key === "news" && news != null ? ` (${news.toLocaleString()})` : ""}
+            className={`font-display min-h-11 flex-auto border-b-[3px] pt-[3px] text-base font-bold uppercase tracking-wide transition-colors sm:text-lg ${key === current ? "border-accent text-zinc-950" : "border-transparent text-zinc-500 hover:text-zinc-900"}`}>
+            {TAB_LABELS[key]}{key === "news" && news != null ? <span className="ml-1 font-sans text-[10px] font-semibold tracking-normal text-zinc-500">({news.toLocaleString()})</span> : null}
           </button>
         ))}
       </div>
@@ -929,11 +966,6 @@ export default function FighterPage() {
     ] as [string, ReactNode][]
   ).filter(([, v]) => v);
   const fought = fighter.history.some((fight) => !fight.upcoming);
-  const wheels = <>
-    {fighter.record_verified ? <RecordWheel key={`${fighter.id}-all`} history={fighter.pro_history} scope="all" record={fighter.record} /> : null}
-    <RecordWheel key={`${fighter.id}-ufc`} history={fighter.history} scope="ufc" record={fighter.ufc_record} />
-  </>;
-
 
   return (
     <>{statModal}
@@ -946,49 +978,17 @@ export default function FighterPage() {
             own scroller, so reading one leaves the other exactly where it was. */}
         <div className="grid gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(24rem,5fr)_minmax(0,7fr)] lg:grid-rows-[minmax(0,1fr)]">
         <div ref={mainScroll} className="flex min-w-0 flex-col gap-3 [&>*]:shrink-0 lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-y-contain lg:pr-1 lg:[scrollbar-gutter:stable]">
-        <section className={`${shell} @container px-4 py-4 @[30rem]:px-6 @[30rem]:py-5`}>
-          <div className="flex flex-col gap-4 @[30rem]:gap-5">
-            <div className="flex min-w-0 items-center gap-4 @[30rem]:gap-6">
-              <div className="flex shrink-0 flex-col items-center gap-2">
-                <FighterPortrait src={fighter.photo_full_url} headshot={fighter.photo_url} name={fighter.name} size="profile" />
-              </div>
-              <div className="min-w-0 flex-1">
-                {/* The flag is held to the last word of the name, so it never
-                    wraps onto a line by itself. */}
-                <h1 className="text-balance break-words text-xl font-semibold leading-tight tracking-tight text-zinc-950 @[30rem]:text-2xl @[56rem]:text-3xl">
-                  {fighter.name}
-                  {fighter.country_code || fighter.country ? <>{"\u00a0"}<Flag code={fighter.country_code} name={fighter.country} className="text-[0.8em]" /></> : null}
-                </h1>
-                {fighter.nickname ? <div className="mt-0.5 text-sm text-zinc-400">“{fighter.nickname}”</div> : null}
-                <div className="mt-2 flex flex-wrap items-center gap-2 text-sm empty:hidden">
-                  {/* With a verified history the records head their wheels below;
-                      until then the pro record has no wheel, so it stays here. */}
-                  {fighter.record_verified ? null : <span className="font-semibold tabular-nums text-zinc-900" title="Professional record"><span className="text-[10px] font-bold text-zinc-400">PRO</span> {fighter.record}</span>}
-                  {fighter.ranking ? (
-                    <span title="Current ranking from the source chosen on the Rankings page" className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${fighter.ranking.rank === "C" ? "bg-amber-100 text-belt" : fighter.ranking.rank === "IC" ? "bg-slate-100 text-belt-interim" : "bg-zinc-100 text-zinc-600"}`}>
-                      {fighter.ranking.rank === "C" ? "Champion" : fighter.ranking.rank === "IC" ? "Interim champion" : `#${fighter.ranking.rank}`} · {fighter.ranking.division}
-                    </span>
-                  ) : null}
-                </div>
-                {/* Beside the portrait when the card is wide, under it when not. */}
-                <BioGrid bio={bio} className="mt-4 hidden @[40rem]:grid" />
-              </div>
-            </div>
-            <BioGrid bio={bio} className="@[40rem]:hidden" />
+        <section className={`${shell} @container overflow-hidden`}>
+          <FighterIdentity fighter={fighter} />
+          <div className="space-y-4 p-4 empty:hidden @[30rem]:p-5">
+            <BioGrid bio={bio} />
             {fighter.awards?.length ? <FighterAwards awards={fighter.awards} /> : null}
-            {/* Both records at once, side by side while the card is wide
-                enough and stacked when it is not. The professional wheel
-                waits until that history is verified. */}
-            <div className="hidden items-start justify-center gap-x-6 gap-y-5 border-t border-zinc-100 pt-3 empty:hidden sm:flex-wrap sm:gap-x-10 sm:pt-4 lg:flex">
-              {wheels}
+            {/* Only draw a professional breakdown once its history is verified. */}
+            <div className="flex items-start justify-evenly gap-2 border-t border-zinc-200 pt-4 empty:hidden">
+              {fighter.record_verified ? <RecordWheel history={fighter.pro_history} scope="all" /> : null}
+              <RecordWheel history={fighter.history} scope="ufc" />
             </div>
           </div>
-        </section>
-
-        {/* On a narrow window the wheels leave the header for a panel of
-            their own under it, above the tabs, whichever tab is open. */}
-        <section className={`${shell} flex items-start justify-center gap-x-6 gap-y-5 px-4 py-4 sm:flex-wrap sm:gap-x-10 lg:hidden`}>
-          {wheels}
         </section>
 
         {/* Statistics rank UFC bouts, so a fighter yet to have one — booked

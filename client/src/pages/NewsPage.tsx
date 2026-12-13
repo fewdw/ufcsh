@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { NewsPage as NewsData } from "../api";
+import { PANEL } from "../components/chartTokens";
 import { PAGE } from "../research";
 import { useSeo } from "../seo";
 import { storeLocal } from "../preferences";
@@ -71,14 +72,14 @@ export default function NewsPage() {
   const stories = list.items;
   return (
     <div className={PAGE}>
-      <div className="mx-auto w-full max-w-5xl px-4 pb-16 pt-4 sm:px-6 lg:px-8">
-        <h1 className="sr-only">UFC news</h1>
-        <div className="flex items-center gap-2 pb-2">
+      <div className="mx-auto w-full max-w-5xl px-2 pb-16 pt-3 sm:px-6 sm:pt-5 lg:px-8">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <h1 className="section-title mr-auto max-sm:w-full">UFC news</h1>
           <div className="min-w-0 flex-1 sm:max-w-80"><FilterSearch value={query} onChange={setQuery} placeholder="Search the news" /></div>
           <Settings sources={first.sources} off={off} setOff={setOff} summaries={summaries} setSummaries={setSummaries} />
         </div>
 
-        <section aria-label={query.trim() ? "Search results" : "News"}>
+        <section className={`${PANEL} px-4 sm:px-6`} aria-label={query.trim() ? "Search results" : "News"}>
           {query.trim() ? <h2 className="py-2 text-[12px] font-bold uppercase tracking-[0.12em] text-zinc-900">{first.total} {first.total === 1 ? "story" : "stories"} for “{query.trim()}”</h2> : null}
           {!stories.length ? <p className="py-10 text-center text-sm text-zinc-500">{query.trim() ? "Nothing matches." : "Nothing from the outlets you keep on."}</p> : null}
           {stories.map((story) => <NewsRow key={story.url} story={story} summaries={summaries} />)}

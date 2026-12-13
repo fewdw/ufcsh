@@ -1,0 +1,24 @@
+.rank-leader {
+  position: relative;
+  overflow: hidden;
+  min-height: 84px;
+  padding-left: 0;
+  color: white;
+  background-color: #16171d;
+}
+.rank-leader:is(a, button):hover { background-color: #25272f; }
+.rank-portrait {
+  width: 22%;
+  max-width: 94px;
+  align-self: stretch;
+  flex: none;
+  position: relative;
+  background: linear-gradient(110deg, #31333c 64%, #454752 64% 69%, transparent 69%);
+  margin-block: -0.5rem;
+}
+.rank-portrait img {
+  position: absolute;
+  bottom: 0;
+  height: min(95%, 100px);
+  mask-image: none;
+}

@@ -7,14 +7,13 @@ import type { StatChip, StatsDashboard, StatsLeader } from "../api";
 import Avatar from "../components/Avatar";
 import FighterSearch, { type PickedFighter } from "../components/FighterSearch";
 import RequestNotice from "../components/RequestNotice";
-import { segmentedGroup, segmentedIdle, segmentedSelected } from "../components/segmented";
 import { formatValue, PANEL } from "../components/chartTokens";
 import { useSeo } from "../seo";
 import { useHistoryState, useRememberedState, useRouteScrollRestoration } from "../navigationState";
 import { DEFAULT_SETTINGS, parseStatsSettings, STATS_CHOICES, statsRequest, type Method, type Metric, type StatsSettings } from "../statsDefaults";
 
 const shell = PANEL;
-const selectClass = "max-w-full rounded-full border border-zinc-200 bg-zinc-50 py-1 pl-2.5 pr-7 text-[10px] font-medium text-zinc-700 outline-none transition hover:border-zinc-300 focus:border-zinc-400";
+const selectClass = "max-w-full rounded-md border border-zinc-200 bg-zinc-50 py-1.5 pl-2.5 pr-7 text-[11px] font-medium text-zinc-700 outline-none transition hover:border-zinc-300 focus:border-zinc-400";
 
 type Update = <K extends keyof StatsSettings>(key: K, value: StatsSettings[K]) => void;
 /** Card options that more than one card reads. */
@@ -682,26 +681,26 @@ function Leaderboard({
     // with every card on the same line of the grid: each header row takes the
     // height of the tallest card beside it, so titles, definitions, controls
     // and the first ranked row all line up without reserving empty space.
-    <section aria-busy={busy} className={`${shell} row-span-3 grid min-w-0 grid-rows-subgrid gap-0 overflow-hidden transition-opacity ${stale ? "opacity-70 delay-200" : ""}`}>
-      <div className="px-4 pb-1 pt-3.5" title={board.description}>
+    <section id={`board-${board.key}`} tabIndex={-1} aria-label={board.title} aria-busy={busy} className={`${shell} row-span-3 grid min-w-0 grid-rows-subgrid gap-0 overflow-hidden transition-opacity ${stale ? "opacity-70 delay-200" : ""}`}>
+      <div className="mb-3 bg-[#16171d] px-4 py-3 text-white" title={board.description}>
         {group ? (
-          <div className={`${segmentedGroup} inline-flex`} role="group" aria-label={group.label}>
+          <div className="flex flex-wrap gap-x-4" role="group" aria-label={group.label}>
             {group.options.map((option) => (
               <button
                 key={option}
                 type="button"
                 aria-pressed={settings[group.key] === option}
                 onClick={() => update(group.key, option as never)}
-                className={`rounded-full px-2.5 py-0.5 text-xs font-medium capitalize transition ${settings[group.key] === option ? segmentedSelected : segmentedIdle}`}
+                className="border-b-2 border-transparent font-display text-xl font-bold uppercase leading-6 text-gray-400 transition hover:text-white aria-pressed:border-accent aria-pressed:text-white"
               >
                 {option}
               </button>
             ))}
           </div>
         ) : (
-          <h2 className="text-[15px] font-semibold leading-6 text-zinc-950">{board.title}</h2>
+          <h2 className="flex items-center gap-2 font-display text-xl font-bold uppercase leading-6 before:h-4 before:w-1 before:-skew-x-12 before:bg-accent">{board.title}</h2>
         )}
-        <p className="mt-1 text-[11px] leading-4 text-zinc-400">{board.description}</p>
+        <p className="mt-1 text-xs leading-4 text-gray-300">{board.description}</p>
       </div>
       <div className="border-b border-zinc-100 px-4 pb-3">
         <CardControls boardKey={board.key} order={board.order} settings={settings} update={update} division={division} />
@@ -722,7 +721,7 @@ function Leaderboard({
             className={`grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-start gap-x-2.5 px-3 py-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-zinc-900 ${pinned ? "bg-zinc-100/90 hover:bg-zinc-200/80" : "hover:bg-zinc-50"}`}
           >
             <span
-              className={`mt-0.5 flex h-5 min-w-7 shrink-0 items-center justify-center rounded-full px-1 text-[11px] font-semibold tabular-nums ${podium ? "bg-zinc-100 text-zinc-900" : "text-zinc-400"}`}
+              className={`mt-0.5 flex h-6 min-w-7 shrink-0 items-center justify-center rounded px-1 font-display text-base font-bold tabular-nums ${podium ? "bg-zinc-100 text-zinc-900" : "text-zinc-400"}`}
               title={row.rank == null ? "Not ranked for these filters" : row.tied ? `Tied at rank ${row.rank}` : `Rank ${row.rank}`}
             >
               {formatRank(row.rank, row.tied)}
@@ -730,7 +729,7 @@ function Leaderboard({
             <RowPortrait row={row} />
             <span className="min-w-0 flex-1">
               <span className="block min-w-0 text-sm leading-5 text-zinc-900">
-                <span className="font-medium">{row.name}</span>
+                <span className="font-semibold tracking-tight">{row.name}</span>
                 {row.opponent ? <> <span className="text-xs text-zinc-400">{row.opponent.verb}</span> <span className="font-medium text-zinc-600">{row.opponent.name}</span></> : null}
                 {pinned ? <span className="ml-1.5 rounded bg-zinc-200 px-1 py-px align-middle text-[7px] font-bold uppercase tracking-wider text-zinc-500">Pinned</span> : null}
               </span>
@@ -739,7 +738,7 @@ function Leaderboard({
               </span>
               <Chips chips={row.chips ?? []} />
             </span>
-            <span className="pt-0.5 text-right text-sm font-semibold tabular-nums text-zinc-950">
+            <span className="text-right font-display text-xl font-bold leading-6 tabular-nums text-zinc-950">
               {formatValue(row.value, board.format)}
             </span>
           </Link>
@@ -984,7 +983,18 @@ export default function StatsPage() {
   return (
     <div ref={pageScroll} className="page-scroll h-full overflow-y-auto">
       <main className="mx-auto max-w-[100rem] p-2 pb-8 sm:p-3">
-        <h1 className="sr-only">UFC statistics and leaderboards</h1>
+        <div className="mb-3 flex items-center justify-between gap-2 px-1">
+          <h1 className="section-title">Leaderboards</h1>
+          <select aria-label="Jump to leaderboard" value="" className="w-24 min-w-0 sm:w-32 rounded-lg border border-zinc-200 bg-white py-2 pl-3 pr-7 text-xs font-semibold text-zinc-700"
+            onChange={event => {
+              const board = document.getElementById(event.target.value);
+              board?.focus({ preventScroll: true });
+              board?.scrollIntoView({ block: "start" });
+            }}>
+            <option value="" disabled>Jump to</option>
+            {orderedBoards.map(board => <option key={board.key} value={`board-${board.key}`}>{board.title}</option>)}
+          </select>
+        </div>
         <section className={`${shell} relative z-30 mb-2 px-2.5 py-2 sm:mb-3 sm:px-3`}>
           <div className="flex items-center gap-2">
             <div className="min-w-0 flex-1 sm:max-w-80">

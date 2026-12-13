@@ -1,0 +1,129 @@
+.calendar-entry {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.7rem 0.6rem;
+  border-radius: 0.5rem;
+  scroll-margin-top: 2.5rem;
+  transition: background-color 150ms;
+}
+.calendar-entry:hover { background-color: #888c9a12; }
+.calendar-entry[aria-current] {
+  background-color: #ed233910;
+  box-shadow: inset 3px 0 var(--color-accent);
+}
+.calendar-entry[aria-current] time { color: #c41529; }
+.dark .calendar-entry[aria-current] { background-color: #ed23391c; }
+.dark .calendar-entry[aria-current] time { color: #ff7283; }
+
+/* The billing stays legible even on old cards without portraits. */
+.event-poster {
+  color: white;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    linear-gradient(112deg, #286ee780 7%, transparent 7% 8%, #286ee746 8% 11%, transparent 11%),
+    linear-gradient(-68deg, #f21d4080 7%, transparent 7% 8%, #ef193746 8% 11%, transparent 11%),
+    radial-gradient(ellipse 31% 140% at 11% 60%, #315e9c, transparent),
+    radial-gradient(ellipse 31% 140% at 89% 60%, #9d2437, transparent),
+    #101116;
+}
+.event-poster::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(#fff3 0.7px, transparent 1px) 0 0 / 4px 4px;
+  mask-image: linear-gradient(100deg, #000, transparent 36% 64%, #000);
+  z-index: -1;
+}
+.poster-billing {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  min-height: clamp(7rem, 18cqw, 12.5rem);
+  padding: 1rem 8%;
+  text-align: center;
+}
+.poster-billing:has(.poster-portrait) { padding-inline: 21%; }
+.poster-portrait {
+  position: absolute;
+  z-index: -1;
+  top: 6%;
+  height: 110%;
+  aspect-ratio: 1.55;
+  max-width: 32%;
+  left: 15%;
+  translate: -50%;
+  filter: saturate(0.7) contrast(1.1);
+  mask-image: linear-gradient(90deg, transparent, black 15% 70%, transparent);
+}
+.poster-portrait:nth-child(2) { left: 85%; }
+.poster-portrait img { object-fit: cover; mask-image: linear-gradient(black 72%, transparent 100%); }
+.poster-series {
+  display: table;
+  margin: 0 auto 0.4em;
+  padding: 0.15em 0.65em 0.2em;
+  transform: skew(-10deg);
+  background: #d9142b;
+  font-size: clamp(0.875rem, 2.15cqw, 1.5rem);
+  line-height: 1;
+  letter-spacing: 0.045em;
+}
+.poster-title {
+  display: block;
+  transform: skew(-7deg);
+  font-size: clamp(1.35rem, 6.8cqw, 5rem);
+  line-height: 0.96;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  text-shadow: 0 2px 12px #0005;
+}
+.poster-long { font-size: clamp(1.25rem, 5.1cqw, 4rem); }
+.poster-title em {
+  color: #ff354b;
+  font-size: 0.6em;
+  font-style: normal;
+  vertical-align: 0.15em;
+}
+.poster-meta {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.25rem 0.55rem;
+  padding: 0.6rem;
+  color: #e0e1e8;
+  background: #101116;
+  font-size: 0.6875rem;
+}
+.poster-meta a { color: inherit; }
+.dark .poster-meta a.text-zinc-500 { color: inherit !important; }
+.poster-meta a:hover { color: white; text-decoration: underline; }
+@container (width >= 42rem) {
+  .poster-billing { padding-bottom: 3rem; }
+  .poster-meta {
+    margin-top: -2.75rem;
+    padding-bottom: 1.125rem;
+    background: linear-gradient(transparent, #08090ebd);
+    font-size: 0.75rem;
+  }
+}
+@container (width < 42rem) {
+  .poster-portrait { height: 100%; max-width: 36%; left: 13%; }
+  .poster-portrait:nth-child(2) { left: 87%; }
+  .poster-meta { gap: 0.25rem; font-size: 0.6875rem; }
+  .poster-meta > [aria-hidden] { display: none; }
+  .poster-meta > :not([aria-hidden]) { padding-inline: 0.3rem; }
+}
+.card-controls > a {
+  padding-block: 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-zinc-500);
+}
+.dark .card-controls > a { color: #aaaeb9; }
+.card-controls > a:is([aria-current], :hover) { color: inherit; }
+.card-controls > a[aria-current] { box-shadow: inset 0 -3px var(--color-accent); }

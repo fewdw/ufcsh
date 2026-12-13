@@ -11,7 +11,7 @@ const NEXT_WINDOW_MS = 12 * 3_600_000;
 /** Before the card begins, the opener is "next" only this close to its start. */
 const OPENER_NEXT_MS = 10 * 60_000;
 
-const PILL = "flex max-w-full items-center gap-2 rounded-full border border-zinc-200 bg-white py-1 pl-2.5 pr-3 transition-colors hover:border-zinc-300 hover:bg-zinc-50";
+const PILL = "flex max-w-full items-center gap-2 rounded-md px-2.5 py-1.5 transition-colors hover:bg-white/10";
 
 /** The bout on now while a card runs, nothing otherwise — with Polymarket's
  *  price for each side, and for a few minutes after a bout ends, its result.
@@ -56,29 +56,29 @@ function LivePill({ card, odds }: { card: LiveCard | null; odds: LiveOddsAnswer 
       {live ? (
         <span className="live-dot h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
       ) : null}
-      <span className={`shrink-0 text-[10px] font-bold uppercase tracking-[0.16em] ${opener ? "text-zinc-500" : "text-emerald-700"}`}>
+      <span className={`shrink-0 text-[10px] font-bold uppercase tracking-[0.16em] ${opener ? "text-[#bcc1cc]" : "text-emerald-400"}`}>
         {live ? "Live" : opener ? "Opener" : "Next"}
       </span>
       <span className="flex min-w-0 items-center gap-1 text-xs">
-        <span className="truncate font-semibold text-zinc-900">{one}</span>
+        <span className="truncate font-semibold text-white">{one}</span>
         {price ? <Chance value={price.f1} other={price.f2} /> : null}
-        <span className="shrink-0 text-zinc-400" aria-hidden={price ? true : undefined}>{price ? "·" : "vs"}</span>
+        <span className="shrink-0 text-[#a0a6b1]" aria-hidden={price ? true : undefined}>{price ? "·" : "vs"}</span>
         {price ? <Chance value={price.f2} other={price.f1} /> : null}
-        <span className="truncate font-semibold text-zinc-900">{two}</span>
+        <span className="truncate font-semibold text-white">{two}</span>
         {price ? <span className="sr-only">, Polymarket odds</span> : null}
       </span>
       {/* How far through the card, whatever the bout is called. */}
       {card.fight_number ? (
-        <span className="shrink-0 text-[11px] font-medium tabular-nums text-zinc-500">
+        <span className="shrink-0 text-[11px] font-medium tabular-nums text-[#bcc1cc]">
           {card.fight_number}/{card.total_fights}
         </span>
       ) : null}
       {!live && away ? (
-        <span className="shrink-0 text-[11px] font-medium tabular-nums text-zinc-500" aria-label={`starts in ${away}`}>
+        <span className="shrink-0 text-[11px] font-medium tabular-nums text-[#bcc1cc]" aria-label={`starts in ${away}`}>
           {away}
         </span>
       ) : null}
-      {due ? <span className="shrink-0 text-[11px] font-medium text-zinc-500">due</span> : null}
+      {due ? <span className="shrink-0 text-[11px] font-medium text-[#bcc1cc]">due</span> : null}
     </Link>
   );
 }
@@ -88,7 +88,7 @@ function LivePill({ card, odds }: { card: LiveCard | null; odds: LiveOddsAnswer 
 function Chance({ value, other }: { value: number; other: number }) {
   const ahead = percent(value) !== percent(other) && value > other;
   return (
-    <span className={`shrink-0 tabular-nums ${ahead ? "font-bold text-emerald-700" : "font-medium text-zinc-500"}`}>
+    <span className={`shrink-0 tabular-nums ${ahead ? "font-bold text-emerald-400" : "font-medium text-[#bcc1cc]"}`}>
       {percent(value)}
     </span>
   );
@@ -110,12 +110,12 @@ function ResultPill({ result }: { result: NonNullable<LiveOddsAnswer["finished"]
       title={`${label === "Final" ? "" : `${label} · `}${headline}${how ? ` · ${how}` : ""}${result.fight_number ? ` · bout ${result.fight_number} of ${result.total_fights}` : ""}`}
       className={PILL}
     >
-      <span className={`shrink-0 text-[10px] font-bold uppercase tracking-[0.16em] ${label === "Draw" ? "text-orange-700" : "text-zinc-500"}`}>{label}</span>
-      <span className="truncate text-xs font-semibold text-zinc-900">{headline}</span>
-      {how ? <span className="shrink-0 text-[11px] font-medium text-zinc-500">{how}</span> : null}
+      <span className={`shrink-0 text-[10px] font-bold uppercase tracking-[0.16em] ${label === "Draw" ? "text-orange-300" : "text-[#bcc1cc]"}`}>{label}</span>
+      <span className="truncate text-xs font-semibold text-white">{headline}</span>
+      {how ? <span className="shrink-0 text-[11px] font-medium text-[#bcc1cc]">{how}</span> : null}
       {/* Which bout it was, as the live pill says. */}
       {result.fight_number ? (
-        <span className="shrink-0 text-[11px] font-medium tabular-nums text-zinc-500">
+        <span className="shrink-0 text-[11px] font-medium tabular-nums text-[#bcc1cc]">
           {result.fight_number}/{result.total_fights}
         </span>
       ) : null}

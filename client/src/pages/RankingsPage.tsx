@@ -1,3 +1,4 @@
+import { Crown } from "lucide-react";
 import { PANEL } from "../components/chartTokens";
 import { Fragment, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -15,6 +16,7 @@ import Freshness from "../components/Freshness";
 import ResultDots from "../components/ResultDots";
 import { resultDot } from "../resultDots";
 import OptionsSheet, { SHEET_SELECT, SheetField, SwitchRow } from "../components/OptionsSheet";
+import "./RankingsPage.css";
 import RankingsDateControl from "../components/RankingsDateControl";
 
 const shell = PANEL;
@@ -108,11 +110,11 @@ function activityMeta(entry: RankingEntry, dateMode: "relative" | "date", at?: s
   }
 }
 
-function streakTone(outcome: NonNullable<RankingEntry["activity"]["current_streak"]>["outcome"]): string {
-  if (outcome === "win") return "text-emerald-600";
-  if (outcome === "loss") return "text-rose-500";
-  if (outcome === "draw") return "text-amber-600";
-  return "text-zinc-500";
+function outcomeTone(outcome: RankingEntry["activity"]["last_fight_outcome"], onGraphite = false): string {
+  if (outcome === "win") return onGraphite ? "text-emerald-300" : "text-emerald-700";
+  if (outcome === "loss") return onGraphite ? "text-rose-300" : "text-rose-700";
+  if (outcome === "draw") return onGraphite ? "text-amber-300" : "text-amber-700";
+  return onGraphite ? "text-gray-300" : "text-zinc-600";
 }
 
 function move(change: string | null): { label: string; cls: string } | null {
@@ -123,25 +125,11 @@ function move(change: string | null): { label: string; cls: string } | null {
   return { label: change, cls: "text-zinc-400" };
 }
 
-function lastFightTone(outcome: RankingEntry["activity"]["last_fight_outcome"]): string {
-  switch (outcome) {
-    case "win":
-      return "text-emerald-500";
-    case "loss":
-      return "text-rose-400";
-    case "draw":
-      return "text-amber-500";
-    case "nc":
-    default:
-      return "text-zinc-400";
-  }
-}
-
 function previewFightLabel(fight: FighterPreviewFight): { label: string; cls: string } {
   if (fight.upcoming) return { label: "Next", cls: "text-sky-600" };
-  if (fight.outcome === "win") return { label: "W", cls: streakTone("win") };
-  if (fight.outcome === "loss") return { label: "L", cls: streakTone("loss") };
-  if (fight.outcome === "draw") return { label: "D", cls: streakTone("draw") };
+  if (fight.outcome === "win") return { label: "W", cls: outcomeTone("win") };
+  if (fight.outcome === "loss") return { label: "L", cls: outcomeTone("loss") };
+  if (fight.outcome === "draw") return { label: "D", cls: outcomeTone("draw") };
   return { label: "NC", cls: "text-zinc-400" };
 }
 
@@ -208,70 +196,87 @@ function RankRow({
   const ufcRecord = entry.activity.ufc_record;
   const recordScope = features.top15Scope === "all" ? "all divisions" : division;
 
-  const inner = (
-    <>
-      <span
-        className={`flex h-5 w-7 shrink-0 items-center justify-center text-[12px] tabular-nums ${
-          isChamp
-            ? "font-bold text-amber-500"
-            : isInterimChamp
-              ? "rounded-md bg-slate-100 font-bold text-belt-interim ring-1 ring-inset ring-slate-200"
-              : "font-semibold text-zinc-800"
-        }`}
-        title={isChamp ? "Undisputed champion" : isInterimChamp ? "Interim champion" : undefined}
-      >
-        {displayedRank}
-      </span>
-      <Avatar src={entry.photo_url} name={entry.name} size="xs" />
-      <span className="min-w-0 flex-1">
-        <span className="block text-[13px] font-medium leading-4 text-zinc-900 [overflow-wrap:anywhere]">
-          {entry.name}
-          {ufcRecord ? (
-            <span
-              className="ml-1.5 whitespace-nowrap text-[11px] font-normal tabular-nums text-zinc-600"
-              title={`UFC record${at ? ` as of ${formatDate(at)}` : " today"}: ${ufcRecord.wins} wins, ${ufcRecord.losses} losses, ${ufcRecord.draws} draws${ufcRecord.ncs ? `, ${ufcRecord.ncs} no contest${ufcRecord.ncs === 1 ? "" : "s"}` : ""}`}
-            >
-              {ufcRecord.text}
-            </span>
-          ) : null}
+  const lead = isChamp || (entry.rank === "1" && division.includes("Pound-for-Pound"));
+  const activity = !highlightedFighter && features.activityColors ? meta.row : "";
+  const movement = features.movement && mv ? <span className={`text-[10px] font-bold tabular-nums ${mv.cls}`}>{mv.label}</span> : null;
+  const record = ufcRecord ? (
+    <span
+      className={`ml-1.5 whitespace-nowrap font-sans text-[11px] font-medium tabular-nums ${lead ? "text-gray-300" : "text-zinc-600"}`}
+      title={`UFC record${at ? ` as of ${formatDate(at)}` : " today"}: ${ufcRecord.wins} wins, ${ufcRecord.losses} losses, ${ufcRecord.draws} draws${ufcRecord.ncs ? `, ${ufcRecord.ncs} no contest${ufcRecord.ncs === 1 ? "" : "s"}` : ""}`}
+    >
+      {ufcRecord.text}
+    </span>
+  ) : null;
+
+  const stats = (
+    <span className={`ml-auto flex shrink-0 gap-1 ${lead ? "flex-wrap items-center" : "flex-col items-end"}`}>
+      {features.top15Record && top15Record ? (
+        <span
+          className={`text-[11px] font-semibold tabular-nums ${lead ? "text-gray-300" : "text-zinc-600"}`}
+          title={`Record against champions and top 15 in ${recordScope}${at ? ` as of ${formatDate(at)}` : " today"}: ${top15Record.wins} wins, ${top15Record.losses} losses, ${top15Record.draws} draws. All meetings; no contests excluded.`}
+          aria-label={`Record in top 15 in ${recordScope}: ${top15Record.wins} wins, ${top15Record.losses} losses, ${top15Record.draws} draws`}
+        >
+          {top15Record.wins}-{top15Record.losses}{top15Record.draws ? `-${top15Record.draws}` : ""}
         </span>
-        {features.opponents && meta.hint ? (
-          <span
-            title={meta.hint}
-            className={`block whitespace-normal text-[10px] leading-3.5 [overflow-wrap:anywhere] ${
-              meta.showsLastFight
-                ? lastFightTone(entry.activity.last_fight_outcome)
-                : "text-zinc-400"
-            }`}
-          >
-            {meta.hint}
-          </span>
-        ) : null}
-      </span>
-      <span className="ml-auto flex shrink-0 items-center gap-1.5">
-        {/* The card view's form: the last five, oldest first, then the run. */}
-        {features.movement ? <span className={`w-7 text-center text-[11px] font-semibold tabular-nums ${mv?.cls ?? ""}`}>
-          {mv?.label ?? ""}
-        </span> : null}
-        {features.top15Record && top15Record ? (
-          <span
-            className="shrink-0 text-center text-[11px] font-semibold tabular-nums text-zinc-600"
-            title={`Record against champions and top 15 in ${recordScope}${at ? ` as of ${formatDate(at)}` : " today"}: ${top15Record.wins} wins, ${top15Record.losses} losses, ${top15Record.draws} draws. All meetings; no contests excluded.`}
-            aria-label={`Record in top 15 in ${recordScope}: ${top15Record.wins} wins, ${top15Record.losses} losses, ${top15Record.draws} draws`}
-          >
-            {top15Record.wins}-{top15Record.losses}{top15Record.draws ? `-${top15Record.draws}` : ""}
-          </span>
-        ) : null}
-        {features.lastFive ? <ResultDots results={entry.activity.form ?? []} label="Last 5 professional results, oldest first" /> : null}
+      ) : null}
+      <span className="flex items-center gap-1">
+        {features.lastFive ? <ResultDots className="@max-[22rem]:gap-0.5" results={entry.activity.form ?? []} label="Last 5 professional results, oldest first" /> : null}
         {features.streaks ? (
           <span
-            className={`w-6 text-right text-[10px] font-bold tabular-nums ${entry.activity.current_streak ? streakTone(entry.activity.current_streak.outcome) : ""}`}
+            className={`min-w-5 text-right text-[11px] font-bold tabular-nums ${entry.activity.current_streak ? outcomeTone(entry.activity.current_streak.outcome, lead) : ""}`}
             title={entry.activity.current_streak ? `Professional streak${at ? ` as of ${formatDate(at)}` : " today"}: ${entry.activity.current_streak.label}` : undefined}
           >
             {entry.activity.current_streak?.label ?? ""}
           </span>
         ) : null}
       </span>
+    </span>
+  );
+
+  const inner = (
+    <>
+      {lead ? (
+        <span className="rank-portrait">
+          <Avatar src={entry.photo_url} name={entry.name} size="fill" bare />
+        </span>
+      ) : (
+        <>
+          <span className="flex w-5 shrink-0 flex-col items-center justify-center">
+            <span
+              className={isInterimChamp ? "rounded-sm bg-slate-100 px-1 text-xs font-bold text-belt-interim" : "font-display text-lg font-bold leading-none tabular-nums text-zinc-800"}
+              title={isInterimChamp ? "Interim champion" : undefined}
+            >
+              {displayedRank}
+            </span>
+            {movement}
+          </span>
+          <Avatar src={entry.photo_url} name={entry.name} size="xs" />
+        </>
+      )}
+      <span className="min-w-0 flex-1">
+        {lead ? (
+          <span className="flex flex-wrap items-center gap-1">
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-amber-300">
+              {isChamp ? <><Crown size={13} aria-hidden="true" /> Champion</> : "#1 P4P"}
+            </span>
+            {movement}
+            {activity ? <span className={`activity-swatch h-2 w-2 rounded-xs border ${activity}`} /> : null}
+            {stats}
+          </span>
+        ) : null}
+        <span className={`block [overflow-wrap:anywhere] ${lead ? "font-display text-[22px] font-bold uppercase leading-tight" : "text-[13px] font-semibold leading-4 text-zinc-900"}`}>
+          {entry.name}{record}
+        </span>
+        {features.opponents && meta.hint ? (
+          <span
+            title={meta.hint}
+            className={`block text-pretty whitespace-normal text-[11px] leading-4 [overflow-wrap:anywhere] ${outcomeTone(meta.showsLastFight ? entry.activity.last_fight_outcome : null, lead)}`}
+          >
+            {meta.hint}
+          </span>
+        ) : null}
+      </span>
+      {!lead ? stats : null}
     </>
   );
 
@@ -292,8 +297,8 @@ function RankRow({
     }).join(", ")})`,
   } : undefined;
   const selected = tapResults && highlightedFighter?.fighter_id === entry.fighter_id;
-  const className = `flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${!highlightedFighter && features.activityColors ? meta.row : ""} ${selected ? "opponent-selected" : ""} ${
-    entry.fighter_id ? "hover:bg-zinc-100" : ""
+  const className = `@container flex w-full items-center gap-2 px-2 py-2 text-left transition-colors ${lead ? "rank-leader" : activity} ${selected ? "opponent-selected" : ""} ${
+    entry.fighter_id && !lead ? "hover:bg-zinc-100" : ""
   }`;
 
   const title = nextFight
@@ -381,9 +386,10 @@ function DivisionCard({
 }) {
   const borrowed = division.source !== source;
   return (
-    <section data-division={division.division} className={`${shell} overflow-hidden ${targeted ? "division-target" : ""}`}>
-      <div className="flex items-center justify-between gap-2 border-b border-zinc-200 px-3.5 py-2.5">
-        <h3 className="truncate text-sm font-semibold text-zinc-900">{division.division}</h3>
+    <section data-division={division.division} tabIndex={-1} className={`${shell} scroll-mt-3 overflow-hidden ${targeted ? "division-target" : ""}`}>
+      <div className="flex items-center gap-2 border-b border-zinc-200 px-3.5 py-2.5">
+        <span aria-hidden="true" className="h-4 w-1 shrink-0 -skew-x-12 bg-[#ed2339]" />
+        <h2 className="font-display mr-auto text-xl font-bold uppercase leading-none text-zinc-900">{division.division}</h2>
         {borrowed ? (
           <span
             className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-200"
@@ -396,12 +402,12 @@ function DivisionCard({
         ) : null}
         {division.as_of ? <span className="shrink-0 text-[10px] text-zinc-500" title="Published list date">{formatDateShortWithYear(division.as_of)}</span> : null}
         {!division.as_of && division.weight_limit ? (
-          <span className="shrink-0 rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-500">
+          <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
             {division.weight_limit}
           </span>
         ) : null}
       </div>
-      <div className="divide-y divide-zinc-50">
+      <div className="divide-y divide-zinc-100">
         {division.entries.map((entry) => (
           <RankRow
             key={`${entry.rank}-${entry.name}`}
@@ -682,64 +688,73 @@ export default function RankingsPage() {
 
   return (
     <div ref={pageScroll} className="page-scroll h-full overflow-y-auto" aria-busy={loading}>
-      <div className="p-2 pb-8 sm:p-3">
-        <h1 className="sr-only">UFC rankings</h1>
-        {/* Division tabs sit before Filters; phone tabs scroll when space is tight. */}
-        <div className={`${shell} mb-2 flex flex-wrap items-center gap-2 px-2.5 py-2.5 sm:mb-3 sm:px-3 sm:py-3 lg:gap-3`}>
-          <div className="flex min-w-0 flex-1 items-center gap-3 lg:contents">
-            <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto overscroll-x-contain py-1.5 [scrollbar-width:none] lg:contents" aria-label="Ranking tabs">
-              <div className={`${segmentedGroup} shrink-0 p-1`} role="group" aria-label="Ranking view">
-                {SOURCES.map((source) => (
-                  <button
-                    key={source.key}
-                    type="button"
-                    aria-pressed={settings.rankingSource === source.key}
-                    onClick={() => { setHighlightedId(null); update("rankingSource", source.key); }}
-                    title={source.help}
-                    className={`rounded-full px-2 py-1 text-xs font-medium transition sm:px-3 lg:px-3.5 ${
-                      settings.rankingSource === source.key ? segmentedSelected : segmentedIdle
-                    }`}
-                  >
-                    {source.label}
-                  </button>
-                ))}
-              </div>
-              <div className={`${segmentedGroup} ml-auto shrink-0 p-1 lg:order-1`} role="group" aria-label="Divisions shown">
-                {FILTERS.map((f) => (
-                  <button
-                    key={f.key}
-                    type="button"
-                    aria-pressed={view === f.key}
-                    onClick={() => { setHighlightedId(null); setView(f.key); }}
-                    className={`rounded-full px-1.5 py-1 text-xs font-medium transition min-[375px]:px-2 sm:px-3 lg:px-3.5 ${
-                      view === f.key ? segmentedSelected : segmentedIdle
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 lg:order-last">
-              <FeaturesMenu
-                features={features}
-                onChange={(next) => {
-                  if (!next.hoverResults) setHighlightedId(null);
-                  setFeatures(next);
-                }}
-                dateMode={settings.dateMode}
-                onDateMode={(mode) => update("dateMode", mode)}
-                divisionOrder={settings.divisionOrder}
-                onDivisionOrder={(order) => update("divisionOrder", order)}
-                legend={<>{activityKey}{features.hoverResults ? <OpponentKey /> : null}{updated}</>}
-                historical={historical}
-                selectedDate={selectedDate}
-                today={today}
-                onViewDate={selectDate}
-              />
-            </div>
+      <div className="mx-auto max-w-[2000px] p-2 pb-8 sm:p-4">
+        <div className={`${shell} mb-2 flex flex-wrap items-center gap-2 p-2.5 sm:mb-3 sm:px-4 lg:gap-3`}>
+          <h1 className="font-display mr-auto text-2xl font-extrabold uppercase text-zinc-950 sm:text-3xl md:mr-1"><span className="sr-only">UFC </span>Rankings</h1>
+          <div className={`${segmentedGroup} shrink-0 p-1`} role="group" aria-label="Ranking view">
+            {SOURCES.map((source) => (
+              <button
+                key={source.key}
+                type="button"
+                aria-pressed={settings.rankingSource === source.key}
+                onClick={() => { setHighlightedId(null); update("rankingSource", source.key); }}
+                title={source.help}
+                className={`rounded-full px-2 py-1.5 text-xs font-semibold transition sm:px-3 ${
+                  settings.rankingSource === source.key ? segmentedSelected : segmentedIdle
+                }`}
+              >
+                {source.label}
+              </button>
+            ))}
           </div>
-          <div className="flex basis-full flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[11px] text-zinc-500 lg:max-w-[60%] lg:basis-auto">
+          <div className="shrink-0 md:order-2">
+            <FeaturesMenu
+              features={features}
+              onChange={(next) => {
+                if (!next.hoverResults) setHighlightedId(null);
+                setFeatures(next);
+              }}
+              dateMode={settings.dateMode}
+              onDateMode={(mode) => update("dateMode", mode)}
+              divisionOrder={settings.divisionOrder}
+              onDivisionOrder={(order) => update("divisionOrder", order)}
+              legend={<>{activityKey}{features.hoverResults ? <OpponentKey /> : null}{updated}</>}
+              historical={historical}
+              selectedDate={selectedDate}
+              today={today}
+              onViewDate={selectDate}
+            />
+          </div>
+          <div className="flex basis-full items-center gap-2 md:contents">
+            <div className={`${segmentedGroup} flex-1 md:flex-none md:ml-auto xl:order-1`} role="group" aria-label="Divisions shown">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  aria-pressed={view === f.key}
+                  onClick={() => { setHighlightedId(null); setView(f.key); }}
+                  className={`flex-1 rounded-full px-1 py-1.5 text-xs font-semibold transition min-[375px]:px-2 md:px-3 lg:px-3.5 ${
+                    view === f.key ? segmentedSelected : segmentedIdle
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            <select aria-label="Jump to division" className="md:order-3 h-9 w-[5.5rem] cursor-pointer rounded-lg border border-zinc-200 bg-white pl-2 pr-5 text-xs font-semibold text-zinc-700 md:w-28"
+              value="" disabled={!shown.length}
+              onChange={(event) => {
+                const name = event.target.value;
+                const card = pageScroll.current?.querySelector<HTMLElement>(`[data-division="${CSS.escape(name)}"]`);
+                card?.focus({ preventScroll: true });
+                card?.scrollIntoView({ block: "start" });
+                setTargeted(name);
+              }}>
+              <option disabled value="">Jump to</option>
+              {shown.map(d => <option key={d.division} value={d.division}>{d.division}</option>)}
+            </select>
+          </div>
+          <div className="order-4 flex basis-full flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-zinc-500 xl:order-none xl:basis-auto">
             {activeFeatures.activityColors ? activityKey : null}
             {activeFeatures.hoverResults ? <OpponentKey compact /> : null}
             {/* Both keys fill a phone's row; the Filters menu still shows the time. */}
@@ -763,14 +778,14 @@ export default function RankingsPage() {
           className={
             centerFilteredCards
               ? "flex flex-wrap justify-center gap-2 sm:gap-3"
-              : "grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3 2xl:grid-cols-4"
+              : "grid grid-cols-1 gap-2 min-[720px]:grid-cols-2 sm:gap-3 min-[1080px]:grid-cols-3 2xl:grid-cols-4"
           }
         >
           {shown.map((d) => (
             centerFilteredCards ? (
               <div
                 key={d.division}
-                className="w-full sm:w-[calc(50%_-_0.375rem)] lg:w-[calc(33.333%_-_0.5rem)] 2xl:w-[calc(25%_-_0.5625rem)]"
+                className="w-full min-[720px]:w-[calc(50%_-_0.375rem)] min-[1080px]:w-[calc(33.333%_-_0.5rem)] 2xl:w-[calc(25%_-_0.5625rem)]"
               >
                 <DivisionCard division={d} features={activeFeatures} source={displayedSource} highlightedFighter={highlightedFighter} onHighlight={setHighlightedId} tapResults={tapResults} targeted={d.division === targeted} at={displayedDate ?? undefined} />
               </div>

@@ -1,3 +1,5 @@
+import "./EventsPage.css";
+import { posterSides } from "../eventPoster";
 import EventCrew from "../components/EventCrew";
 import { PANEL } from "../components/chartTokens";
 import { CareerStatModal } from "../components/CareerStatDetails";
@@ -27,7 +29,7 @@ import { oneOf } from "../preferences";
 import { useSettings, withRanking, type OddsFormat } from "../settings";
 import { useWarmOnScreen, warmFight } from "../warmFight";
 import { eventKind, type EventKind } from "../eventKind";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, List, X } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarDays, ChevronLeft, ChevronRight, Clock3, List, X } from "lucide-react";
 import { segmentedGroup, segmentedIdle, segmentedSelected } from "../components/segmented";
 import { CLOSE_BUTTON, CLOSE_ICON } from "../ui";
 import { betFightId } from "../parlay";
@@ -65,7 +67,12 @@ const MONTHS = [
   "December",
 ];
 
-// ---------------------------------------------------------------------------
+/** Keep historic names without a series prefix intact. */
+function eventTitle(name: string) {
+  const split = name.indexOf(": ");
+  return split < 0 ? ["", name] : [name.slice(0, split), name.slice(split + 2)];
+}
+
 // sidebar
 
 /** The tier quick filter. "all" is not a third kind of event — it is the two
@@ -125,6 +132,7 @@ const EventListRow = memo(function EventListRow({ event, selected, tag, anchor, 
   warm: (id: string | null, delay?: number) => void;
   ref?: Ref<HTMLAnchorElement>;
 }) {
+  const [series, title] = eventTitle(event.name);
   return (
     <a
       href={`/events/${event.id}`}
@@ -136,39 +144,22 @@ const EventListRow = memo(function EventListRow({ event, selected, tag, anchor, 
       ref={ref}
       data-anchor={anchor ? "" : undefined}
       aria-current={selected ? "page" : undefined}
-      className={[
-        "scroll-mt-10 rounded-xl border border-transparent px-3 py-2 transition-colors",
-        // Selection borrows the header nav's token outright: a
-        // clean surface inside a hairline ring with a soft
-        // shadow, rather than inverting to a solid block.
-        selected ? segmentedSelected : "hover:bg-zinc-50",
-      ].join(" ")}
+      className="calendar-entry"
     >
-      <div className="flex items-start justify-between gap-2">
-        <div
-          className={[
-            "flex min-w-0 items-center gap-1.5 text-[13px] font-semibold leading-5",
-            // The name is warmed only for the card being
-            // pointed at, and only while the point is
-            // forward-looking: a finished night is told, not
-            // advertised.
-            tag === "next" ? "text-amber-700" : "text-zinc-900",
-          ].join(" ")}
-        >
-          <span className="min-w-0">{event.name}</span>
+      {event.date ? (
+        <time dateTime={event.date} className="flex w-8 shrink-0 flex-col items-center gap-0.5 leading-none">
+          <span className="text-[10px] font-bold uppercase tracking-wider">{MONTHS[Number(event.date.slice(5, 7)) - 1]?.slice(0, 3)}</span>
+          <span className="font-display text-2xl leading-none font-bold tabular-nums">{event.date.slice(8)}</span>
+        </time>
+      ) : <CalendarDays className="w-8 shrink-0 text-zinc-500" aria-hidden="true" />}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-500">
+          <span className="truncate">{[series, event.location?.split(",")[0]].filter(Boolean).join(" · ") || (event.date ? "" : "No date")}</span>
+          {tag ? <span className={`${TAG_SHAPE} ${STATUS_TAG[tag].className}`}>{STATUS_TAG[tag].label}</span> : null}
         </div>
-        {/* At most one row on the whole list carries this;
-            the rest are told by the date beneath them. */}
-        {tag ? (
-          <span className={`${TAG_SHAPE} ${STATUS_TAG[tag].className}`}>
-            {STATUS_TAG[tag].label}
-          </span>
-        ) : null}
+        <div className="text-[13px] leading-5 font-bold tracking-tight text-zinc-900">{title}</div>
       </div>
-      <div className={`mt-0.5 text-xs ${selected ? "text-zinc-500" : "text-zinc-400"}`}>
-        {event.date ? formatDateShort(event.date) : "No date"}
-        {event.location ? ` · ${event.location.split(",")[0]}` : ""}
-      </div>
+      {selected ? <ChevronRight className="size-4 shrink-0 text-accent" aria-hidden="true" /> : null}
     </a>
   );
 });
@@ -270,10 +261,12 @@ function EventSidebar({
     return [...byMonth.entries()];
   }, [filtered]);
 
+  const years = useMemo(() => [...new Set(groups.map(([month]) => month.slice(0, 4)).filter(year => /^\d{4}$/.test(year)))], [groups]);
+
   // Bring the selected event into view when arriving via a link/search.
   useEffect(() => {
-    selectedRef.current?.scrollIntoView({ block: "nearest" });
-  }, [selectedId, events.length, drawn]);
+    if (docked) selectedRef.current?.scrollIntoView({ block: "nearest" });
+  }, [selectedId, events.length, drawn, docked]);
 
   // Top leads back to the tagged card (live or next), or to the head of the
   // list when a filter hides it, and only shows once that card is out of view.
@@ -295,9 +288,23 @@ function EventSidebar({
 
   return (
     <aside id="events-sidebar" className={`${mobileOpen ? "flex" : "hidden"} min-h-0 w-full flex-1 flex-col overflow-hidden ${dock.sidebar} ${dock.aside}`}>
-      {/* On a phone the ✕ that closes the sheet back to the card sits beside
-          the tiers. */}
-      <div className={`${shell} flex items-center gap-2 p-3 ${dock.head}`}>
+      <div className={`${shell} p-3 ${dock.head}`}>
+        <div className="mb-3 flex items-center gap-2">
+          <CalendarDays aria-hidden="true" className="size-4 text-accent" />
+          <h2 className="font-display text-xl font-extrabold uppercase">Events</h2>
+          <select aria-label="Jump to year" className="ml-auto rounded-md border border-zinc-200 py-1.5 pr-6 pl-2 text-xs font-medium text-zinc-600"
+            value="" onChange={e => {
+              const month = listRef.current?.querySelector(`[data-year="${e.target.value}"]`);
+              month?.scrollIntoView({ block: "start" });
+              month?.querySelector("a")?.focus({ preventScroll: true });
+            }}>
+            <option value="" disabled>Jump to year</option>
+            {years.map(year => <option key={year}>{year}</option>)}
+          </select>
+          <button type="button" onClick={onBack} aria-label="Close events" title="Back to card" className={`shrink-0 ${CLOSE_BUTTON} ${dock.toggle}`}>
+            <X className={CLOSE_ICON} aria-hidden="true" />
+          </button>
+        </div>
         <div className={`min-w-0 flex-1 ${segmentedGroup}`} role="group" aria-label="Event tier">
           {KIND_FILTERS.map((option) => (
             <button
@@ -314,28 +321,22 @@ function EventSidebar({
             </button>
           ))}
         </div>
-        <button type="button" onClick={onBack} aria-label="Close events" title="Back to card" className={`shrink-0 ${CLOSE_BUTTON} ${dock.toggle}`}>
-          <X className={CLOSE_ICON} aria-hidden="true" />
-        </button>
       </div>
 
       <div className={`relative min-h-0 flex-1 overflow-hidden ${shell} ${dock.list}`}>
         <div
           ref={listRef}
-          // Every list on the page — this one, the card, the fight rail —
-          // shares the panel's white surface, so a row is told apart by its
-          // ring and shadow rather than by the tone it happens to sit on. A
-          // phone keeps Top at the bottom, so the last card scrolls clear of it.
+          // Leave room for Top on a phone.
           className="page-scroll h-full overflow-y-auto bg-white px-2 pb-16 sm:pb-2"
           onClick={openEvent}
         >
           {(drawn ? groups : []).map(([yearMonth, list]) => (
-            <div key={yearMonth}>
-              {yearMonth && yearMonth !== "potential" ? <div className="sticky top-0 z-10 -mx-2 mb-1 flex items-baseline gap-2 bg-white px-4 py-2 text-[13px] font-bold uppercase tracking-[0.1em] text-zinc-700">
-                <span>{yearMonth.slice(0, 4)}</span>
-                <span>{MONTHS[Number(yearMonth.slice(5, 7)) - 1]}</span>
+            <div key={yearMonth} data-year={yearMonth.slice(0, 4)}>
+              {yearMonth && yearMonth !== "potential" ? <div className="sticky top-0 z-10 -mx-2 flex items-center gap-2 bg-white px-4 py-2.5 text-[10px] font-bold uppercase tracking-[0.12em] text-zinc-500">
+                {MONTHS[Number(yearMonth.slice(5, 7)) - 1]} {yearMonth.slice(0, 4)}
+                <span className="h-px flex-1 bg-zinc-200" />
               </div> : null}
-              <div className="flex flex-col gap-1 pb-2">
+              <div className="flex flex-col gap-0.5">
                 {list.map((event) => (
                   <EventListRow key={event.id} event={event} warm={warm}
                     selected={event.id === selectedId}
@@ -444,7 +445,7 @@ function FighterBlock({
           overlapping it. */}
       <div className={`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 ${align === "right" ? "flex-row-reverse" : ""}`}>
         {rankingBadge}
-        <span className={`min-w-0 break-words text-sm leading-5 font-semibold ${dimmed ? "text-zinc-400" : "text-zinc-900"}`}>
+        <span className={`min-w-0 break-words text-[15px] leading-5 font-bold tracking-tight @[60rem]:text-base ${dimmed ? "text-zinc-400" : "text-zinc-900"}`}>
           {profileLink && side.profile_eligible && side.id ? <Link to={`/fighters/${side.id}`} className="hover:underline">{side.name}</Link> : side.name}
         </span>
         <span className={`flex shrink-0 items-center gap-2 empty:hidden ${align === "right" ? "flex-row-reverse" : ""}`}>
@@ -549,10 +550,8 @@ function FightRow({ fight, past, eventId, live = false, cancellation }: { fight:
   const open = () => navigate(`/fights/${fight.id}`, { state: { eventId, eventReturnDepth: 1 } });
   // Beside the price in the face-off layout; the compact layout writes its own.
   const weightClassRow = (
-    // Division, rounds, and tags often outgrow the odds column: keep them on
-    // one line, overflowing the column evenly into the empty space between
-    // the corners so the prices below keep their width.
-    <div className="flex w-max items-center justify-center gap-1.5 whitespace-nowrap">
+    // Long divisions and live or title tags must clear both corners.
+    <div className="flex w-full flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-center">
       {/* The dot and the word both say live, so neither colour nor
           motion carries it alone. */}
       {live ? <>
@@ -560,7 +559,7 @@ function FightRow({ fight, past, eventId, live = false, cancellation }: { fight:
         <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-700">Live</span>
         <span className="text-[10px] text-zinc-300" aria-hidden="true">·</span>
       </> : null}
-      <span className="text-[10px] font-medium text-zinc-500">{divisionName(fight.weight_class, fight.catch_weight)}</span>
+      <span className="text-[11px] font-semibold text-zinc-700">{divisionName(fight.weight_class, fight.catch_weight)}</span>
       {fight.scheduled_rounds ? <span className="text-[10px] font-medium text-zinc-400">{roundsLabel(fight.scheduled_rounds)}</span> : null}
       {beltTag(fight) ? (
         <span className={`rounded px-1 py-px text-[9px] font-bold uppercase ${beltTag(fight)!.className}`}>
@@ -587,7 +586,7 @@ function FightRow({ fight, past, eventId, live = false, cancellation }: { fight:
         event.preventDefault();
         open();
       }}
-      className={`group block w-full px-3 text-left transition-colors @3xl:px-4 ${cancellation ? "bg-red-50 py-2 @3xl:py-1.5 dark:bg-red-950/40" : live ? "cursor-pointer py-2.5 hover:bg-emerald-50/60 @3xl:py-3" : "cursor-pointer py-2 hover:bg-zinc-50 @3xl:py-1.5"}`}
+      className={`group block w-full px-3 text-left transition-colors @3xl:px-5 ${cancellation ? "bg-red-50 py-2 @3xl:py-1.5 dark:bg-red-950/40" : live ? "cursor-pointer py-2.5 hover:bg-emerald-50/60 @3xl:py-3" : "cursor-pointer py-2.5 hover:bg-zinc-50 @3xl:py-3"}`}
     >
       <div className="@3xl:hidden"><CompactFightRow fight={fight} done={done} live={live} cancellation={cancellation} /></div>
       <div className="hidden grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1 @3xl:grid">
@@ -629,7 +628,7 @@ function CompactSide({ side, fight, done, other, profileLink = false }: { side: 
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
           {rank ? <span className={`text-[10px] font-semibold tabular-nums ${rank === "C" ? "text-belt" : rank === "I" ? "text-belt-interim" : "text-zinc-400"}`} title={rankingTitle(side.ranking, done)}>{rank}</span> : null}
-          <span className={`text-[14px] font-semibold leading-5 ${dimmed ? "text-zinc-400" : "text-zinc-900"}`}>{profileLink && side.profile_eligible && side.id ? <Link to={`/fighters/${side.id}`} className="hover:underline">{side.name}</Link> : side.name}</span>
+          <span className={`min-w-0 break-words text-[14px] font-bold tracking-tight leading-5 ${dimmed ? "text-zinc-400" : "text-zinc-900"}`}>{profileLink && side.profile_eligible && side.id ? <Link to={`/fighters/${side.id}`} className="hover:underline">{side.name}</Link> : side.name}</span>
           {tag ? (
             <span className={`${METHOD_TAG} ${outcomeClasses(side.outcome)}`}>
               {tag.label}
@@ -671,12 +670,12 @@ function CompactFightRow({ fight, done, live, cancellation }: { fight: EventFigh
   const result = done && !tagged ? formatMethod(fight.method, fight.round, fight.time) : "";
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-1.5 text-[10px] leading-4 text-zinc-400">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] leading-4 text-zinc-400">
         {live ? <>
           <span className="live-dot h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
           <span className="font-bold uppercase tracking-[0.14em] text-emerald-700">Live</span>
         </> : null}
-        <span className="font-medium text-zinc-500">{divisionName(fight.weight_class, fight.catch_weight)}</span>
+        <span className="font-bold uppercase tracking-wide text-zinc-600">{divisionName(fight.weight_class, fight.catch_weight)}</span>
         {fight.scheduled_rounds ? <span>{roundsLabel(fight.scheduled_rounds)}</span> : null}
         {title ? <span className={`rounded px-1 py-px text-[9px] font-bold uppercase leading-3 ${title.className}`}>{title.label}</span> : null}
         <ControversyTag fight={fight} />
@@ -845,11 +844,11 @@ function SegmentBreak({ segment, at, unplaced = false }: { segment: CardSegment 
   const clock = clockTime(at);
   return (
     // The containing row supplies a matching top rule at segment boundaries.
-    <div className="flex items-center justify-between gap-3 border-b border-zinc-200 bg-white px-3 py-1.5 @[34rem]:px-6 @[34rem]:py-2.5">
-      <h2 className="min-w-0 text-sm font-semibold leading-5 tracking-tight text-zinc-900">{segment ? SEGMENT_LABEL[segment] : unplaced ? "Unplaced bouts" : "Fight card"}</h2>
+    <div className="flex items-center justify-between gap-3 border-b border-zinc-200 bg-zinc-50 px-3 py-2 @[34rem]:px-5 @[34rem]:py-2.5">
+      <h2 className="flex items-center gap-2 font-display text-xl font-extrabold uppercase leading-6 text-zinc-900 before:h-4 before:w-1 before:-skew-x-12 before:bg-accent">{segment ? SEGMENT_LABEL[segment] : unplaced ? "Unplaced bouts" : "Fight card"}</h2>
       {clock ? (
-        <span className="shrink-0 rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium leading-4 tabular-nums text-zinc-600 @[34rem]:py-1" title="Announced start, in your time zone">
-          {clock}
+        <span className="flex shrink-0 items-center gap-1.5 text-xs font-semibold tabular-nums text-zinc-600" title="Announced start, in your time zone">
+          <Clock3 className="size-3.5" aria-hidden="true" /> {clock}
         </span>
       ) : segment == null ? <span className="text-right text-[11px] leading-4 text-zinc-500">Sections to be confirmed</span> : null}
     </div>
@@ -861,7 +860,7 @@ function SegmentBreak({ segment, at, unplaced = false }: { segment: CardSegment 
 function CancelledBouts({ bouts, eventId }: { bouts: CancelledBout[]; eventId: string }) {
   return (
     <div className="border-t border-zinc-200">
-      <div className="border-b border-zinc-200 bg-white px-3 py-1.5 @[34rem]:px-6 @[34rem]:py-2.5">
+      <div className="border-b border-zinc-200 bg-zinc-50 px-3 py-2 @[34rem]:px-5 @[34rem]:py-2.5">
         <h2 className="text-sm font-semibold leading-5 tracking-tight text-zinc-900">Cancelled</h2>
       </div>
       <ul className="divide-y divide-zinc-100">
@@ -950,7 +949,37 @@ function CardMoves({ fights, eventId, format }: { fights: EventFight[]; eventId:
   );
 }
 
-/** One event's card. */
+function EventPoster({ event }: { event: EventDetail }) {
+  const [series, title] = eventTitle(event.name);
+  const names = title.split(/\s+vs\.?\s+/i);
+  const sides = posterSides(names, event.fights);
+  const portraits = sides?.every(side => side.photo_url) ? sides : null;
+  return (
+    <div className="event-poster">
+      <div className="poster-billing">
+        {portraits?.map(side => (
+          <div key={side.id} className="poster-portrait" aria-hidden="true">
+            <Avatar src={side.photo_url} name={side.name} size="fill" bare />
+          </div>
+        ))}
+        <h1 className="relative font-display font-extrabold uppercase" aria-label={event.name}>
+          {series && <span className="poster-series">{series}</span>}
+          <span className={`poster-title ${title.length > 19 ? "poster-long" : ""}`}>
+            {names.length === 2 ? <>{names[0]} <em>vs</em> {names[1]}</> : title}
+          </span>
+        </h1>
+      </div>
+      <div className="poster-meta">
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <CalendarDays aria-hidden="true" className="size-3.5" />
+          {event.date ? formatDate(event.date) : "No date"}
+        </span>
+        <EventPlace venue={event.venue} location={event.location} locationSlug={event.location_slug} />
+      </div>
+    </div>
+  );
+}
+
 function EventPane({ eventId, oddsMode, nav, home = false }: { eventId: string; oddsMode: boolean; nav: EventNav; home?: boolean }) {
   const { settings, update } = useSettings();
   const navigate = useNavigate();
@@ -1016,19 +1045,10 @@ function EventPane({ eventId, oddsMode, nav, home = false }: { eventId: string; 
         ? <Link to={`/events/${eventId}`} className={`${NAV_STEP} text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950`}>
           <List className="h-3.5 w-3.5" aria-hidden="true" />Card
         </Link>
-        // Events stays centred; the order toggle hangs off its right.
-        : <span className="relative inline-flex">
-          <button type="button" aria-controls="events-sidebar" aria-expanded={false} onClick={nav.onBrowse}
+        : <button type="button" aria-controls="events-sidebar" aria-expanded={false} onClick={nav.onBrowse}
             className={`${NAV_STEP} text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950`}>
-            <List className="h-3.5 w-3.5" aria-hidden="true" />Events
-          </button>
-          <button type="button" data-nav-extra onClick={() => update("cardOrder", openerFirst ? "main" : "opener")}
-            aria-label={openerFirst ? "Opener first; show the main event first" : "Main event first; show the opener first"}
-            title={openerFirst ? "Opener first" : "Main event first"}
-            className="absolute left-full top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-950">
-            {openerFirst ? <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" /> : <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />}
-          </button>
-        </span>}
+            <List className="size-4" aria-hidden="true" />Events
+          </button>}
       next={<StepLink event={nav.next} direction="next" className={NAV_STEP} />}
     />
   );
@@ -1060,7 +1080,7 @@ function EventPane({ eventId, oddsMode, nav, home = false }: { eventId: string; 
   const underway = past || event.card_stats.completed_fights > 0 || announced.some(({ at }) => at <= now);
   // Every announced part of a card not yet under way, main card first.
   const schedule = underway ? [] : announced;
-  // A finished card's tally, one per line; a count of none is left out.
+  // Leave out a result when its count is zero.
   const decided = event.fights.filter((fight) => fight.f1.outcome === "win" || fight.f2.outcome === "win");
   const kos = decided.filter((fight) => /^(?:KO|TKO)/i.test(fight.method ?? "")).length;
   const subs = decided.filter((fight) => /^SUB/i.test(fight.method ?? "")).length;
@@ -1075,46 +1095,41 @@ function EventPane({ eventId, oddsMode, nav, home = false }: { eventId: string; 
     <div ref={eventScroll} className={pane}>
       {navigation}
       <section className={`${shell} shrink-0 overflow-hidden`}>
-        {/* The name, date and place on the left; the card's start times on
-            the right, centred against it, one per line at every width. */}
-        <div className="flex items-center justify-between gap-3 px-3 py-2.5 @[34rem]:gap-5 @[34rem]:px-5 @[34rem]:py-3.5">
-          <div className="min-w-0">
-            <h1 className="text-balance text-base font-semibold leading-tight tracking-tight text-zinc-950 @[34rem]:text-xl @[64rem]:text-2xl">{event.name}</h1>
-            <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-zinc-500 @[34rem]:gap-x-2 @[34rem]:text-xs">
-              {event.date ? (
-                <span className="whitespace-nowrap font-medium text-zinc-600">
-                  {formatDate(event.date)}
-                </span>
-              ) : <span className="whitespace-nowrap font-medium text-zinc-600">No date</span>}
-              <EventPlace venue={event.venue} location={event.location} locationSlug={event.location_slug} />
-            </div>
+        <EventPoster event={event} />
+        {(schedule.length || results.length || (isLive && error)) ? (
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-b border-zinc-200 px-2 py-2 text-[11px] font-medium text-zinc-500 @[34rem]:gap-x-6 @[34rem]:text-xs">
+            {schedule.map(({ segment, at }) => (
+              <span key={segment} title={clockTimeWithZone(at) ?? undefined}>
+                <span className="@[34rem]:hidden">{SEGMENT_SHORT[segment]}</span>
+                <span className="hidden @[34rem]:inline">{SEGMENT_LABEL[segment]}</span>{" "}
+                <strong className="tabular-nums text-zinc-900">
+                  <span className="@[48rem]:hidden">{clockTime(at)?.replace(":00 ", " ")}</span>
+                  <span className="hidden @[48rem]:inline">{clockTimeWithZone(at)}</span>
+                </strong>
+              </span>
+            ))}
+            {results.map(({ label, count }) => (
+              <span key={label}><strong className="tabular-nums text-zinc-900">{count}</strong> {label}</span>
+            ))}
+            {isLive && error ? <span role="status">Connection interrupted; retrying…</span> : null}
           </div>
-          <div className="flex shrink-0 flex-col items-end justify-center gap-1 text-right empty:hidden">
-            {schedule.length ? (
-              <dl className="grid grid-cols-[auto_auto] items-baseline gap-x-3 gap-y-0.5 text-xs leading-4 @[34rem]:text-[13px] @[34rem]:leading-5 @[48rem]:gap-x-4">
-                {schedule.map(({ segment, at }) => (
-                  <div key={segment} className="contents text-zinc-500" title={clockTimeWithZone(at) ?? undefined}>
-                    <dt className="text-left"><span className="@[34rem]:hidden">{SEGMENT_SHORT[segment]}</span><span className="hidden @[34rem]:inline">{SEGMENT_LABEL[segment]}</span></dt>
-                    <dd className="flex items-baseline justify-end gap-1.5 whitespace-nowrap tabular-nums">
-                      <span className="font-semibold text-zinc-800"><span className="@[48rem]:hidden">{clockTime(at)?.replace(":00 ", " ")}</span><span className="hidden @[48rem]:inline">{clockTimeWithZone(at)}</span></span>
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+        ) : null}
+        {event.fights.length > 0 ? (
+          <nav aria-label="Event view" className="card-controls flex items-center gap-4 px-3 @[34rem]:gap-6 @[34rem]:px-5">
+            <Link to={`/events/${event.id}`} aria-current={!oddsCard ? "page" : undefined}>
+              Fight card <span className="ml-1 rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] tabular-nums text-zinc-600">{event.fights.length}</span>
+            </Link>
+            {oddsFights.length > 0 ? <Link to={`/events/${event.id}?odds=1`} aria-current={oddsCard ? "page" : undefined}>Odds</Link> : null}
+            {!oddsCard && event.fights.length > 1 ? (
+              <button type="button" onClick={() => update("cardOrder", openerFirst ? "main" : "opener")}
+                aria-label={openerFirst ? "Opener first; show the main event first" : "Main event first; show the opener first"}
+                className="ml-auto inline-flex items-center gap-1 py-3 text-xs font-medium text-zinc-600 hover:text-zinc-900">
+                {openerFirst ? <ArrowDown className="size-3.5" /> : <ArrowUp className="size-3.5" />}
+                {openerFirst ? "Opener first" : "Main first"}
+              </button>
             ) : null}
-            {results.length ? (
-              <dl className="grid grid-cols-[auto_auto] items-baseline gap-x-3 gap-y-0.5 text-xs leading-4 @[34rem]:text-[13px] @[34rem]:leading-5 @[48rem]:gap-x-4">
-                {results.map(({ label, count }) => (
-                  <div key={label} className="contents text-zinc-500">
-                    <dt className="text-left">{label}</dt>
-                    <dd className="text-right font-semibold tabular-nums text-zinc-800">{count}</dd>
-                  </div>
-                ))}
-              </dl>
-            ) : null}
-            {isLive && error ? <span role="status" className="text-[11px] text-zinc-500">Connection interrupted; retrying…</span> : null}
-          </div>
-        </div>
+          </nav>
+        ) : null}
       </section>
 
       {oddsCard ? (
@@ -1226,7 +1241,7 @@ export default function EventsPage() {
 
   return (
     <>{statModal}
-    <div className={`flex h-full min-h-0 flex-col gap-2 p-2 sm:gap-3 sm:p-3 ${dock.row}`}>
+    <div className={`mx-auto flex h-full min-h-0 max-w-[112rem] flex-col gap-2 p-2 sm:gap-4 sm:p-4 xl:gap-5 xl:p-5 ${dock.row}`}>
       {/* The event and matchup views have their own route back to the card. */}
       {!mobileEventsOpen && !fightId && !shownEventId ? (
         <button
