@@ -173,7 +173,7 @@ export type IndexedFighter = {
   heightIn: number | null;
   reachIn: number | null;
   /**
-   * Complete professional record from the verified dated source history.
+   * Complete professional record from the dated professional timeline.
    * Unlike everything else here it is not "as of" any date.
    */
   career: FightRecord;
@@ -181,7 +181,7 @@ export type IndexedFighter = {
   ufc: FightRecord;
   /** Record from verified source rows classified outside the UFC. */
   outside: FightRecord;
-  /** Every dated bout from the identity-verified professional source. */
+  /** Verified source history plus a corroborated new UFC result during source lag. */
   careerBouts: CareerBout[];
   /**
    * Every UFC-branded bout in chronological order. Rich local UFCStats bouts
@@ -410,6 +410,21 @@ function advance(s: MutableState, fight: IndexedFight, side: IndexedSide, oppone
   if (side.outcome === "win") meeting.wins += 1;
   if (side.outcome === "loss") meeting.losses += 1;
   s.meetingsBy.set(opponent.id, meeting);
+}
+
+/** While a verified history catches up, count one new UFC result only if
+ *  every older UFC bout reconciles and the new totals equal UFCStats. The
+ *  date buffer excludes different local dates for the same fight. Never
+ *  write a local result into the external source's stored history. */
+export function withLatestResult(history: CareerBout[], local: CareerBout[], headline: FightRecord): CareerBout[] {
+  const latest = local.at(-1);
+  const lastSource = history.at(-1);
+  if (!latest?.ufcFightId || latest.outcome === "nc" || !lastSource || !(daysBetween(lastSource.date, latest.date) > 1)) return history;
+  if (history.some(b => b.ufcFightId === latest.ufcFightId)
+      || local.slice(0, -1).some(b => !history.some(source => source.ufcFightId === b.ufcFightId && source.outcome === b.outcome))) return history;
+  const updated = [...history, latest];
+  const record = recordFromOutcomes(updated.map(b => b.outcome));
+  return record.wins === headline.wins && record.losses === headline.losses && record.draws === headline.draws ? updated : history;
 }
 
 function fingerprint(): string {
@@ -659,7 +674,9 @@ function build(version: string): FightIndex {
     const fighter = fighters.get(row.fighter_id);
     if (!fighter) continue;
     const bout: CareerBout = {
-      date: row.date,
+      // A verified link can span midnight. Use the event day for both
+      // historical records and the merged list of results.
+      date: byId.get(row.ufc_fight_id)?.date ?? row.date,
       sourceOrder: Number(row.source_order) || 0,
       outcome: row.outcome as Outcome,
       method: row.method ?? "",
@@ -696,6 +713,7 @@ function build(version: string): FightIndex {
     fighter.ufcBouts = mergeUfcBouts(localUfc, sourceUfc);
     fighter.ufc = recordFromOutcomes(fighter.ufcBouts.map((bout) => bout.outcome));
     if (fighter.careerVerified) {
+      fighter.careerBouts = withLatestResult(fighter.careerBouts, localUfc, fighter.career);
       fighter.outside = recordFromOutcomes(fighter.outsideBouts.map((bout) => bout.outcome));
       fighter.career = recordFromOutcomes(fighter.careerBouts.map((bout) => bout.outcome));
     }

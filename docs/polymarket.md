@@ -114,6 +114,25 @@ on every capture. The navigator still reaches back to the walkout.
 Missing live minutes stay disconnected. Round markers use the first observed
 round timestamps.
 
+The amber line in the Polymarket chart and navigator marks the final bell or
+stoppage. Its label shows the method or final bell, round and official elapsed
+fight clock. The API reads UFC's `FightNightTracking` in the background and
+shares the card in memory. It accepts a single `fight_over` for the matching
+event, both fighters and final round. The announcement and market settlement
+can come minutes later. Until tracking is available, the final round's observed
+start plus elapsed time gives an estimate marked ≈. If neither time is available,
+the chart shows the outcome clock without placing a line. Kalshi's pre-fight
+history has no fight markers.
+
+For the December 5, 2026 Riyadh card only, `riyadh-market-timing.ts` uses the
+[UFC tracking feed](https://d29dxerjsp82wz.cloudfront.net/api/v3/event/live/1352.json)
+for round starts and the end of the initial window (`fight_complete`). The
+[reported ten-minute broadcast delay](https://sports.yahoo.com/mma/articles/ufc-delays-riyadh-broadcast-riyadh-172353924.html)
+appears in the feed between the third fight’s last bell and its result. The
+chart subtracts ten minutes from subsequent feed times and labels the times
+as approximate. It includes observed prices from before the delayed live flag,
+keeps missing periods blank and leaves all price timestamps unchanged.
+
 Manual ranges use absolute epoch milliseconds, so appending or backfilling history
 does not shift the selected period. Handles cannot cross, extend outside the data,
 or narrow below ten seconds (or the entire domain when shorter). A window without

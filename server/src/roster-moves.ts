@@ -134,16 +134,35 @@ function realByGivenName(norm: string): string[] {
 const ufcIds = (rows: unknown[]) => (rows as { id: string }[]).map(row => row.id).filter(hasUfcFight);
 const unique = (ids: string[]) => ids.length === 1 ? ids[0] : null;
 
+// The signing and the booking against Taveras share a verified career
+// profile (Sherdog 183547). Never drop middle names for arbitrary signings.
+const rosterNames = new Map([["roman puga", "roman gabriel puga"]]);
+
+function namedFighters(norm: string): string[] {
+  const exact = ufcIds(realByName.all(norm));
+  const expanded = rosterNames.get(norm);
+  return exact.length || !expanded ? exact : ufcIds(realByName.all(expanded));
+}
+
 /** The UFCStats fighter with this name, only when exactly one UFC fighter
  *  carries it, so a namesake is never linked. Spacing, then the short form of
  *  a first name, are ignored only when the name as written finds nobody:
  *  Wikipedia's "Aori Qileng" is UFCStats' "Aoriqileng". */
 function realFighter(name: string): string | null {
   const norm = normName(name);
-  const exact = ufcIds(realByName.all(norm));
+  const exact = namedFighters(norm);
   if (exact.length) return unique(exact);
   const spaceless = ufcIds(realBySpacelessName.all(norm.replaceAll(" ", "")));
-  return unique(spaceless.length ? spaceless : realByGivenName(norm).filter(hasUfcFight));
+  if (spaceless.length) return unique(spaceless);
+  const variants = realByGivenName(norm).filter(hasUfcFight);
+  if (variants.length) return unique(variants);
+  // A Korean signing can be listed family name first, with both syllables
+  // of the given name separated. Keep all three parts in the same order
+  // within each name and require a unique booked Korean fighter.
+  const parts = norm.split(" ");
+  if (parts.length !== 3) return null;
+  const korean = prepared("SELECT id FROM fighters WHERE norm_name = ? AND country_code = 'KR' AND signee = 0");
+  return unique(ufcIds(korean.all(`${parts[1]}${parts[2]} ${parts[0]}`)));
 }
 
 /** A signee's own id: stable across reads, shaped like a UFCStats id. */
@@ -156,7 +175,7 @@ const isSignee = (id: string) => Boolean(prepared("SELECT 1 FROM fighters WHERE 
  *  spacing-blind search. With the report's `date`, a signee written otherwise
  *  than on Wikipedia's list is found too. */
 export function rosterMoveFighter(name: string, date?: string | null): string | null {
-  const exact = ufcIds(realByName.all(normName(name)));
+  const exact = namedFighters(normName(name));
   if (exact.length) return unique(exact);
   const id = signeeId(name);
   if (isSignee(id)) return id;

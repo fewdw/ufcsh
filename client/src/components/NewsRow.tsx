@@ -4,23 +4,6 @@ import type { NewsStory } from "../api";
 import { exactTime } from "../format";
 import Avatar from "./Avatar";
 
-/** Outlets switched off, kept by name: an outlet added later starts on. */
-export const OFF_KEY = "ufcsh:news-off:v1";
-
-export function savedOff(): string[] {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(OFF_KEY) ?? "[]");
-    return Array.isArray(saved) ? saved.filter((value): value is string => typeof value === "string") : [];
-  } catch { return []; }
-}
-
-/** Summaries shown or not: on unless switched off. */
-export const SUMMARIES_KEY = "ufcsh:news-summaries:v1";
-
-export function savedSummaries(): boolean {
-  try { return localStorage.getItem(SUMMARIES_KEY) !== "0"; } catch { return true; }
-}
-
 /** "12m", "5h", then the day, and the year once it isn't this one. */
 function age(at: number, now = Date.now()): string {
   const minutes = Math.max(0, Math.floor((now - at) / 60_000));

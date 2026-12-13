@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { pages } from "./pages";
 import { apiCache, prefetch, type FightSide, type Matchup } from "./api";
 import { preloadImage } from "./imageLevels";
 import { withRanking, type RankingSource } from "./settings";
@@ -16,6 +17,7 @@ type WarmableFight = { id: string; f1: FightSide; f2: FightSide; method?: string
  *  data and its hero pictures load side by side, and a finished bout's fan
  *  card and picks with them. */
 export function warmFight(fight: WarmableFight, ranking: RankingSource): void {
+  void pages.fight().catch(() => {});
   void loadFightData(fight, ranking);
   preloadMatchupPortraits(fight.f1, fight.f2);
 }

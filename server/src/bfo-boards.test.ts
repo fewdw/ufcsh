@@ -295,4 +295,7 @@ test("Kalshi prices a bout no book has, on its own fighters, never replaces a bo
     ["Max Nobody vs Rex Absent (-110 / +110)", "ok"],
   ]);
   assert.ok(listed[0].facts.some(([label, value]) => label === "Kalshi lists" && value === "Zed Unknown vs Daniel Other (+120 / -120)"));
+  db.prepare("UPDATE events SET date=date('now','-2 days') WHERE id=?").run(eventId);
+  assert.ok(!unmatchedSourceBouts().items.some(item => item.subtitle?.startsWith("UFC Kalshi fixture")),
+    "an overdue card needs results, not a fight-week odds alert");
 });

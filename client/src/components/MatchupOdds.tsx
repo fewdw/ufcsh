@@ -8,7 +8,7 @@ import { Tooltip } from "./Tooltip";
 import type { FightOdds, MethodOdds, OddsQuote } from "../api";
 import { bestPrice, fairChances, formatPrice, impliedProbability, mostLikelyQuotes, percent, percentPair } from "../methodOdds";
 import { organizeAdditionalOdds } from "../oddsLayout";
-import { CHART_TEXT } from "./FightStats";
+import { CHART_TEXT } from "./chartTokens";
 import { segmentedGroup, segmentedIdle, segmentedSelected } from "./segmented";
 import type { OddsFormat } from "../settings";
 import { bettable, outcomeId, useParlay, type Outcome, type ParlayLeg } from "../parlay";

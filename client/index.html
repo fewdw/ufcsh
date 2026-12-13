@@ -26,7 +26,13 @@
           if ((m = /^[a-f0-9]{16}$/.exec(root.getAttribute("data-landing") || ""))) urls.push(ranked("/api/events/" + m[0]));
         }
         else if ((m = /^\/events\/([a-f0-9]{16})$/.exec(path))) urls.push("/api/events", ranked("/api/events/" + m[1]));
-        else if ((m = /^\/fights\/([a-f0-9]{16})$/.exec(path))) urls.push("/api/events", ranked("/api/fights/" + m[1]));
+        else if ((m = /^\/fights\/([a-f0-9]{16})$/.exec(path))) {
+          var fight = "/api/fights/" + m[1];
+          urls.push("/api/events", ranked(fight));
+          // FightView waits for both public summaries before showing a result.
+          // Start them with the matchup on direct visits, as a card tap does.
+          if (root.hasAttribute("data-finished-fight")) urls.push(fight + "/scores", fight + "/predictions");
+        }
         else if ((m = /^\/fighters\/([a-f0-9]{16})$/.exec(path))) urls.push(ranked("/api/fighters/" + m[1]), "/api/fighters/" + m[1] + "/stats?scope=ufc&minBouts=0");
         else if (path === "/rankings") urls.push(ranked("/api/rankings"));
         else if (path === "/officials" || path === "/venues" || path === "/locations" || path === "/awards") urls.push("/api" + path);
@@ -63,7 +69,8 @@
       // the first render with them, see src/main.tsx).
       (function () {
         var chunks = __PAGE_CHUNKS__, path = location.pathname;
-        var page = path === "/" || /^\/(events|fights)\//.test(path) ? "EventsPage"
+        var page = /^\/fights\//.test(path) ? "FightPage"
+          : path === "/" || /^\/events\//.test(path) ? "EventsPage"
           : /^\/fighters\//.test(path) ? "FighterPage"
           : path === "/rankings" ? "RankingsPage"
           : path === "/stats" ? "StatsPage"

@@ -781,7 +781,7 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
   const location = useLocation();
   const previousFight = useRef<Matchup | null>(null);
   const [failedPortraits, setFailedPortraits] = useState<string[]>([]);
-  const { data: loadedFight, loading, error, retry } = useApi<Matchup>(withRanking(`/api/fights/${fightId}`, settings.rankingSource),
+  const { data: loadedFight, loading, error, notFound, retry } = useApi<Matchup>(withRanking(`/api/fights/${fightId}`, settings.rankingSource),
     data => data?.refreshing ? 5_000 : isFightDay(data?.event.date) ? 15_000 : data?.status === "past" ? 0 : 5 * 60_000);
   // A finished bout is drawn once its fans' card and picks are in too (the
   // card warms them with the matchup): drawn before them, the scorecard grid
@@ -799,7 +799,8 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
     return () => clearTimeout(timer);
   }, [waitingForExtras, fightId]);
   const ready = loadedFight && !waitingForExtras ? loadedFight : null;
-  if (ready) previousFight.current = ready;
+  if (notFound) previousFight.current = null;
+  else if (ready) previousFight.current = ready;
   const fight = ready ?? previousFight.current;
   // Finished fights need saved community picks to have a useful Predict tab.
   // Share the panel's cached public summary; no private pick request is needed.
@@ -823,7 +824,7 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
   const toTop = () => { tabAnchor.release(); detailScroll.current?.scrollTo({ top: 0 }); };
   const eventId = loadedFight?.event.id ?? eventIdHint ?? previousFight.current?.event.id;
   const { data: cardEvent } = useApi<EventDetail>(eventId ? withRanking(`/api/events/${eventId}`, settings.rankingSource) : null,
-    data => data?.refreshing ? 5_000 : isFightDay(data?.date) ? 15_000 : data?.status === "past" ? 0 : 5 * 60_000);
+    data => data?.refreshing ? 5_000 : isFightDay(data?.date) ? 15_000 : data?.status === "past" && !data.results_pending ? 0 : 5 * 60_000);
   const matchupTitle = loadedFight ? `${loadedFight.f1.name} vs ${loadedFight.f2.name}` : "UFC Matchup";
   const matchupDescription = loadedFight
     ? `${loadedFight.f1.name} vs ${loadedFight.f2.name} at ${loadedFight.event.name}: ${loadedFight.weight_class} odds, tale of the tape, fighter statistics${loadedFight.status === "past" ? " and result" : ""}.`
@@ -832,7 +833,7 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
     title: matchupTitle,
     description: matchupDescription,
     path: `/fights/${fightId}`,
-    structuredData: loadedFight && !loadedFight.potential
+    structuredData: loadedFight && loadedFight.status !== "pending" && !loadedFight.potential
       ? {
           "@context": "https://schema.org",
           "@type": "SportsEvent",
@@ -907,7 +908,9 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
       <div className="flex h-full min-h-0 gap-3">
         {eventId ? <FightRail eventId={eventId} currentId={fightId} returnDepth={eventReturnDepth} /> : null}
         <div className={`flex min-w-0 flex-1 items-center justify-center ${shell}`}>
-          <div className="text-sm text-zinc-400">Matchup not found.</div>
+          <div className="text-sm text-zinc-400">
+            {notFound ? "Matchup no longer available." : <button type="button" onClick={retry}>Couldn’t load matchup · Retry</button>}
+          </div>
         </div>
       </div>
     );
@@ -916,7 +919,7 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
   const detail: FightDetailBlock | null = fight.detail;
   const hasStats = detail?.type === "past" && Boolean(detail.totals || detail.sigStrikes);
   // No verdict yet: this bout is happening as the page is read.
-  const live = fight.status !== "past";
+  const live = fight.status === "upcoming";
   const result = fight.status === "past" ? resultSummary(fight) : null;
   // Each corner keeps its own full-body cut-out; one without stands in with
   // its headshot at the same size, so a single missing cut-out never shrinks
@@ -946,7 +949,7 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
     "matchup",
     // A finished bout keeps the tab for its sportsbook prices; the archive
     // long predates Polymarket's UFC markets.
-    ...((!fight.potential && fight.status !== "past") || fight.odds?.f1.close || fight.odds?.f2.close || hasOddsMarkets(fight.odds?.props, fight.f1.name, fight.f2.name) ? ["odds" as const] : []),
+    ...((!fight.potential && live) || fight.odds?.f1.close || fight.odds?.f2.close || hasOddsMarkets(fight.odds?.props, fight.f1.name, fight.f2.name) ? ["odds" as const] : []),
     // The card's next bout and the one on now have their Score tab before a
     // round opens: the rounds wait for the feed or the admin panel, and a
     // streamer can copy the overlay in time.
@@ -998,6 +1001,7 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
                 locationSlug={fight.event.location_slug}
                 venue={fight.event.venue}
               >
+                {fight.status === "pending" ? <span role="status" className="text-xs text-zinc-500">Result pending</span> : null}
                 {fight.potential ? <span className="text-xs text-zinc-500">Unconfirmed fight</span> : null}
                 {isFightDay(fight.event.date) && error && !changingMatchup ? <span role="status" className="text-xs text-zinc-500">Connection interrupted; retrying…</span> : null}
               </CardEventTitle>
@@ -1054,7 +1058,7 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
                           fightId={betFightId(fight, fight.status !== "upcoming")} />
                       </div>
                     ) : null}
-                    {!fight.potential && fight.status !== "past" && fight.f1.outcome == null && fight.f2.outcome == null
+                    {!fight.potential && live && fight.f1.outcome == null && fight.f2.outcome == null
                       ? settings.predictionMarket === "kalshi"
                         // Kalshi is read up to the bell: no pill once the bout is on.
                         ? fight.in_progress ? null : <KalshiTeaser fightId={fight.id} kalshi={fight.odds?.kalshi} f1Name={fight.f1.name} f2Name={fight.f2.name} />

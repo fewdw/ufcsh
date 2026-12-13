@@ -10,6 +10,10 @@ export function isFightDay(date: string, now = Date.now()): boolean {
   const yesterday = new Date(now - 86_400_000).toISOString().slice(0, 10);
   return date >= yesterday && date <= today;
 }
+/** Yesterday can still be running across midnight UTC. */
+export function resultOverdue(date: string, now = Date.now()): boolean {
+  return !!date && date < new Date(now - 86_400_000).toISOString().slice(0, 10);
+}
 export function eventStatus(event: { date: string; complete: number }, nextDate: string | null, now = Date.now()): "past" | "current" | "next" | "future" {
   if (event.complete) return "past";
   if (isFightDay(event.date, now)) return "current";

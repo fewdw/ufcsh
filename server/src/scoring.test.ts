@@ -549,6 +549,9 @@ test("a profile counts agreement over every card and lists only the ones a filte
   assert.equal(store.profile(handle, { offset: 9_000 }).cards.length, 0);
 });
 
+// Clerk's session JWT category, required by the SDK on bearer requests.
+const sessionHeader = { alg: "RS256", typ: "JWT", cat: "cl_B7d4PD111AAA" };
+
 test("Clerk verifies signatures, expiry and authorized parties; cookie-only and forged sessions fail", async () => {
   const previous = { ...process.env };
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -558,7 +561,7 @@ test("Clerk verifies signatures, expiry and authorized parties; cookie-only and 
   process.env.CLERK_AUTHORIZED_PARTIES = "http://localhost:8000";
   const token = (extra: object = {}) => {
     const now = Math.floor(Date.now() / 1000);
-    const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT", kid: "test" })).toString("base64url");
+    const header = Buffer.from(JSON.stringify({ ...sessionHeader, kid: "test" })).toString("base64url");
     const payload = Buffer.from(JSON.stringify({ iss: "https://scoring-test.clerk.accounts.dev", sub: "user_test", sid: "sess_test", azp: "http://localhost:8000", iat: now, nbf: now - 1, exp: now + 60, v: 2, fva: [0, -1], ...extra })).toString("base64url");
     const unsigned = `${header}.${payload}`;
     return `${unsigned}.${sign("RSA-SHA256", Buffer.from(unsigned), privateKey).toString("base64url")}`;
@@ -597,7 +600,7 @@ test("Clerk's signing keys are held an hour, picked by the token's key id, and a
     if (failing) throw new Error("Clerk unreachable");
     return { keys: [{ use: "sig", kty: "RSA", kid: "ins_1", alg: "RS256", n: jwk.n, e: jwk.e }] };
   }, () => now);
-  const unsigned = (kid: string, payload: object) => `${Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT", kid })).toString("base64url")}.${Buffer.from(JSON.stringify(payload)).toString("base64url")}`;
+  const unsigned = (kid: string, payload: object) => `${Buffer.from(JSON.stringify({ ...sessionHeader, kid })).toString("base64url")}.${Buffer.from(JSON.stringify(payload)).toString("base64url")}`;
   // The first request starts the read and goes to the SDK; later ones use the copy.
   assert.equal(keys.pemFor(unsigned("ins_1", {})), undefined);
   await keys.loading;

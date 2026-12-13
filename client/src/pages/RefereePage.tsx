@@ -5,7 +5,8 @@ import { formatDuration, PANEL } from "../components/chartTokens";
 import { gapChip, pct, officialRows, useKeptApi, useUrlFilters, type Option } from "../research";
 import { SITE_URL, useSeo } from "../seo";
 import RequestNotice from "../components/RequestNotice";
-import { LoadMore, useInfiniteList } from "../components/InfiniteList";
+import { useInfiniteList } from "../useInfiniteList";
+import { LoadMore } from "../components/InfiniteList";
 import {
   BOUT_LIST, BoutRow, FilterSearch, FilterSelect, IdentityCard, ListHeading, MethodCircle, NotFound, PageState, Pair,
   ProfileColumns, RankRows, TitleNote, Wheel, YearBars, YearRange, type WheelGroup,

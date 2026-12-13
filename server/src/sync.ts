@@ -1,7 +1,7 @@
 import { syncFightPay } from "./fight-pay.ts";
 import { syncCrew } from "./event-crew.ts";
 import { startPotentialMatchupSync } from "./potential-matchups.ts";
-import { isFightDay, LIVE_EVENT_INTERVAL, liveDetailDue, fightIsComplete, fightIsUnderway } from "./live-state.ts";
+import { isFightDay, resultOverdue, LIVE_EVENT_INTERVAL, liveDetailDue, fightIsComplete, fightIsUnderway } from "./live-state.ts";
 import { verifiedReplacementAnnouncement, verifiedReplacementIdentity } from "./replacement-announcements.ts";
 import { db, getMeta, metaAgeMs, setMeta, touchMeta } from "./db.ts";
 import { HttpRateLimitError } from "./http.ts";
@@ -271,12 +271,17 @@ export function storeEventDetail(detail: ScrapedEventDetail): void {
         // A corner given a new opponent breaks up the old pairing.
         recordDrop(old);
       }
-      if (old && (old.f1_id !== f.f1.id || old.f2_id !== f.f2.id)) {
+      if (way === "other") {
+        // Same id, different pairing. Reinsert in this transaction to drop
+        // the old tape, weigh-ins, live scores and all pairing-specific data.
+        deleteBout(f.id);
+        db.prepare("UPDATE events SET segments_fetched_at = NULL, bfo_checked_at = NULL, wiki_checked_at = NULL, wiki_info_checked_at = NULL WHERE id = ?").run(detail.id);
+      } else if (old && (old.f1_id !== f.f1.id || old.f2_id !== f.f2.id)) {
         const row = db.prepare("SELECT markets_json FROM method_odds WHERE fight_id = ?").get(f.id) as { markets_json: string } | undefined;
         if (row) {
           try {
             const markets = JSON.parse(row.markets_json);
-            if (way === "other" || markets.f1_id !== old.f1_id || markets.f2_id !== old.f2_id) throw new Error("changed identity");
+            if (markets.f1_id !== old.f1_id || markets.f2_id !== old.f2_id) throw new Error("changed identity");
             db.prepare("UPDATE method_odds SET markets_json = ? WHERE fight_id = ?").run(JSON.stringify(way === "turned"
               ? { ...markets, f1: markets.f2, f2: markets.f1, f1_id: f.f1.id, f2_id: f.f2.id } : { ...markets, f1_id: f.f1.id, f2_id: f.f2.id }), f.id);
           } catch {
@@ -284,15 +289,6 @@ export function storeEventDetail(detail: ScrapedEventDetail): void {
           }
         }
         db.prepare("UPDATE events SET bfo_checked_at = NULL WHERE id = ?").run(detail.id);
-        // A new opponent is a new booking: clear its previous placement,
-        // length and referee and read ufc.com's card again, and its line,
-        // which was another pairing's. Corners merely swapped, or a fighter's
-        // page id corrected, are the same booking.
-        if (way === "other") {
-          db.prepare("UPDATE fights SET segment = NULL, card_pos = NULL, scheduled_rounds = NULL, referee_assigned = NULL WHERE id = ?").run(f.id);
-          db.prepare("UPDATE events SET segments_fetched_at = NULL WHERE id = ?").run(detail.id);
-          db.prepare("DELETE FROM odds WHERE fight_id = ?").run(f.id);
-        }
       }
       if (old && way === "turned" && old.f1_id !== old.f2_id) {
         // The stored stats are turned round rather than dropped, so a bout that
@@ -313,7 +309,7 @@ export function storeEventDetail(detail: ScrapedEventDetail): void {
       upsert.run(
         f.id, detail.id, f.ord, f.weightClass, f.titleFight ? 1 : 0,
         f.f1.id, f.f2.id, f.f1.name, f.f2.name, f.f1.outcome, f.f2.outcome,
-        decisionFromCards(f.method, f.f1.outcome, storedJudges(old?.detail_json)), f.methodDetails, f.round, f.time,
+        decisionFromCards(f.method, f.f1.outcome, storedJudges(way === "other" ? null : old?.detail_json)), f.methodDetails, f.round, f.time,
         f.f1.kd, f.f1.str, f.f1.td, f.f1.sub, f.f2.kd, f.f2.str, f.f2.td, f.f2.sub,
         f.bonuses.perf ? PERF_BONUS_CODE[f.bonuses.perfKind ?? "perf"] : 0, f.bonuses.fotn ? 1 : 0,
       );
@@ -2218,6 +2214,15 @@ function guarded(name: string, fn: () => Promise<unknown>): Promise<void> {
   });
 }
 
+// An outage can outlast the live window. Space failures too, and give
+// other cards a turn if one is persistently unreadable.
+const recoveryAttempts = new Map<string, number>();
+export function overdueCards(events: EventRow[], now: number): EventRow[] {
+  const last = (e: EventRow) => Math.max(e.detail_fetched_at ?? 0, recoveryAttempts.get(e.id) ?? 0);
+  return events.filter(e => !e.complete && e.detail_fetched_at != null && resultOverdue(e.date, now)
+    && now - last(e) >= 15 * 60_000).sort((a, b) => last(a) - last(b)).slice(0, 3);
+}
+
 const liveRefreshes = new Map<string, Promise<void>>();
 const liveAttempts = new Map<string, number>();
 /** False when the card was not due a read. */
@@ -2302,6 +2307,13 @@ export async function tick(): Promise<void> {
       }
     }
     await syncUpcomingCardSections(Date.now());
+    for (const e of overdueCards(events, now)) {
+      recoveryAttempts.set(e.id, now);
+      await guarded("overdue_event " + e.name, async () => {
+        await syncEventDetail(e.id);
+        recoveryAttempts.delete(e.id);
+      });
+    }
 
     // 2. Roster: daily, or right after an event completes.
     if (metaAgeMs("roster_synced_at") > DAY || getMeta("roster_stale") === "1") {

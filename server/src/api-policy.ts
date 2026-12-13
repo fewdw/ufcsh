@@ -86,7 +86,10 @@ export function cachePolicy(url: URL): { ttl: number; stale: number; control: st
   const dynamic = url.pathname === "/api/live" || /^\/api\/(events|fights|fighters)(\/|$)/.test(url.pathname);
   const ttl = dynamic ? 5_000 : 60_000;
   const slow = slowRoutes.has(url.pathname);
-  const stale = slow ? 6 * 60 * 60_000 : dynamic ? DYNAMIC_STALE_MS : LIST_STALE_MS;
+  // The first list chooses the home card for the visit. Don't serve an
+  // expired choice or live banner while a background refresh catches up.
+  const current = url.pathname === "/api/events" || url.pathname === "/api/live";
+  const stale = current ? 0 : slow ? 6 * 60 * 60_000 : dynamic ? DYNAMIC_STALE_MS : LIST_STALE_MS;
   if (url.pathname === "/api/rankings" || url.pathname === "/api/rankings/history") {
     // The browser keeps its copy for a minute and may show it for a day while
     // it revalidates, so a return visit paints the lists immediately.

@@ -48,6 +48,9 @@ type OfficialsIndex = {
   referees: Map<string, Identity>;
   judgeSlugs: Map<string, Identity>;
   refereeSlugs: Map<string, Identity>;
+  readings: JudgeReading[];
+  judgeBaseline: ReturnType<typeof judgeSummary>;
+  refereeBaseline: ReturnType<typeof tally>;
 };
 
 // Officials are listed under short and long forms of the same first name
@@ -192,7 +195,15 @@ export function officialsIndex(): OfficialsIndex {
   const fights = index.fights.map(officiatedOf);
   const judges = identities(fights.flatMap((officiated) => officiated.cards.map((card) => ({ key: card.key, name: card.judge, officiated }))));
   const referees = identities(fights.map((officiated) => ({ key: officiated.refereeKey, name: officiated.referee ?? "", officiated })));
-  cached = { version: index.version, fights, judges: judges.byKey, referees: referees.byKey, judgeSlugs: judges.bySlug, refereeSlugs: referees.bySlug };
+  // Build the unfiltered comparisons once with the worker's index. A new
+  // index replaces the readings and both comparisons together.
+  const readings = allJudgeReadings(fights);
+  cached = {
+    version: index.version, fights, judges: judges.byKey, referees: referees.byKey,
+    judgeSlugs: judges.bySlug, refereeSlugs: referees.bySlug, readings,
+    judgeBaseline: judgeSummary(readings),
+    refereeBaseline: tally(fights.filter(officiated => officiated.referee)),
+  };
   return cached;
 }
 
@@ -416,17 +427,16 @@ function judgeSummary(readings: JudgeReading[]) {
 }
 
 /** Every UFC judge's every card, read once per index. */
-let everyCard: { version: string; readings: JudgeReading[] } | null = null;
-function allJudgeReadings(): JudgeReading[] {
-  const index = officialsIndex();
-  if (everyCard?.version === index.version) return everyCard.readings;
-  const readings = index.fights.flatMap((officiated) => officiated.cards.flatMap((card) => {
+function allJudgeReadings(fights: Officiated[]): JudgeReading[] {
+  return fights.flatMap((officiated) => officiated.cards.flatMap((card) => {
     if (!card.key) return [];
     const reading = readCard(officiated, card.key);
     return reading ? [reading] : [];
   }));
-  everyCard = { version: index.version, readings };
-  return readings;
+}
+
+function wholeField(filters: OfficialFilters): boolean {
+  return filters.from == null && filters.to == null && !filters.division;
 }
 
 export function judgeProfile(slug: string, params: URLSearchParams): unknown | null {
@@ -483,7 +493,8 @@ export function judgeProfile(slug: string, params: URLSearchParams): unknown | n
     summary: judgeSummary(readings),
     // The same figures over every UFC judge's cards in the same years and
     // divisions, so each rate reads against the field.
-    baseline: judgeSummary(allJudgeReadings().filter((reading) => matchesBase(reading.officiated, filters) && inResult(reading))),
+    baseline: wholeField(filters) && !filters.result ? index.judgeBaseline
+      : judgeSummary(index.readings.filter((reading) => matchesBase(reading.officiated, filters) && inResult(reading))),
     // The judge's cards by the decision they sat on, split by whether their
     // card went to the official winner.
     verdict_split: Object.fromEntries((["unanimous", "split", "majority", "draw"] as Verdict[]).map((verdict) => {
@@ -607,7 +618,8 @@ export function refereeProfile(slug: string, params: URLSearchParams): unknown |
   }
   // The same filters across every bout in the UFC with a referee named, so a
   // rate reads against the era and divisions it came from, not a bare number.
-  const baseline = index.fights.filter((officiated) => officiated.referee && matchesBase(officiated, filters));
+  const baseline = wholeField(filters) ? index.refereeBaseline
+    : tally(index.fights.filter((officiated) => officiated.referee && matchesBase(officiated, filters)));
   const page = fights.slice(filters.offset, filters.offset + filters.limit);
   // Deductions a year across every year they worked, so a quiet year reads as
   // none rather than vanishing from the axis.
@@ -626,7 +638,7 @@ export function refereeProfile(slug: string, params: URLSearchParams): unknown |
     by_year: byYear(career, (officiated) => officiated.fight, (officiated) => resultClass(officiated.fight) === "ko" || resultClass(officiated.fight) === "sub"),
     deductions_by_year: deductionYears.some((entry) => entry.n) ? deductionYears : [],
     regulars: [...regulars.values()].filter((entry) => entry.n >= 2).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, 10),
-    baseline: { ...tally(baseline), label: "Every UFC bout with a named referee under the same date and division filters" },
+    baseline: { ...baseline, label: "Every UFC bout with a named referee under the same date and division filters" },
     incidents: base.filter(hadIncident)
       .slice(0, 50).map((officiated) => ({
         fight_id: officiated.fight.id, date: officiated.fight.date, event_name: officiated.fight.eventName,

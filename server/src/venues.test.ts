@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { prepared } from "./db.ts";
+import { db, prepared } from "./db.ts";
 import { locationDirectory, locationPage, searchLocations, venueBySlug, venueDirectory, venueIndex, venuePage } from "./venues.ts";
 
 test("every event belongs to at most one venue, and each venue lists its own events", () => {
@@ -69,4 +69,19 @@ test("location search links to the matching city and counts completed and upcomi
   }
   assert.equal(searchLocations("canada", 1).length, 1);
   assert.deepEqual(searchLocations("mo"), []);
+});
+
+test("correcting a card without changing its fetch time updates its venue coverage immediately", () => {
+  const venue = [...venueIndex().bySlug.values()].find(entry => entry.events.some(event => event.complete && event.fights));
+  if (!venue) return;
+  const event = venue.events.find(entry => entry.complete && entry.fights)!;
+  const before = (venuePage(venue.slug) as any).summary.title_fights;
+  const fight = prepared("SELECT id, title_type FROM fights WHERE event_id = ? LIMIT 1").get(event.id) as { id: string; title_type: string };
+  const wasTitle = ["title", "interim"].includes(fight.title_type);
+  db.exec("BEGIN");
+  try {
+    prepared("UPDATE fights SET title_type = ? WHERE id = ?").run(wasTitle ? "tuf" : "title", fight.id);
+    assert.equal((venuePage(venue.slug) as any).summary.title_fights, before + (wasTitle ? -1 : 1));
+  } finally { db.exec("ROLLBACK"); }
+  assert.equal((venuePage(venue.slug) as any).summary.title_fights, before);
 });

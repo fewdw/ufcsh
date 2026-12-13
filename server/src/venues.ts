@@ -1,4 +1,4 @@
-import { prepared } from "./db.ts";
+import { dataRevision, prepared } from "./db.ts";
 import { fightIndex, type IndexedFight } from "./fight-index.ts";
 import { containsTyped, searchList } from "./fuzzy.ts";
 import { normName } from "./util.ts";
@@ -262,9 +262,9 @@ function build(): VenueIndex {
 
 /** Rebuilt when any card's venue data or its fights change. */
 export function venueIndex(): VenueIndex {
-  const stamp = prepared(`SELECT COUNT(*) AS n, MAX(venue_checked_at) AS v, MAX(wiki_info_checked_at) AS w,
-    MAX(detail_fetched_at) AS d FROM events`).get() as { n: number; v: number | null; w: number | null; d: number | null };
-  const version = `${stamp.n}:${stamp.v ?? 0}:${stamp.w ?? 0}:${stamp.d ?? 0}`;
+  // The search revision covers both events and fights. A check that
+  // merely refreshes a timestamp changes none of the fields build() reads.
+  const version = dataRevision("search");
   if (cached?.version === version) return cached;
   cached = { ...build(), version };
   return cached;
@@ -306,12 +306,29 @@ function methodCounts(fights: IndexedFight[]): Record<Method, number> {
   return counts;
 }
 
+// A city and an arena both need the same completed bouts by card and
+// the same UFC-wide comparison, regardless of which place was requested.
+const resultsByIndex = new WeakMap<ReturnType<typeof fightIndex>, {
+  byEvent: Map<string, IndexedFight[]>;
+  totals: Record<Method, number>;
+}>();
+
 /** What happened at a set of cards, newest first: how bouts ended, title
  *  bouts, the fighters who won most, and crowds. */
 function placeStats(events: VenueEventRef[]) {
   const index = fightIndex();
-  const eventIds = new Set(events.map((event) => event.id));
-  const fights = index.fights.filter((fight) => eventIds.has(fight.eventId));
+  let results = resultsByIndex.get(index);
+  if (!results) {
+    const byEvent = new Map<string, IndexedFight[]>();
+    for (const fight of index.fights) {
+      const card = byEvent.get(fight.eventId) ?? [];
+      card.push(fight);
+      byEvent.set(fight.eventId, card);
+    }
+    results = { byEvent, totals: methodCounts(index.fights) };
+    resultsByIndex.set(index, results);
+  }
+  const fights = events.flatMap(event => results.byEvent.get(event.id) ?? []);
   const finishes = new Map<string, number>();
   const fighters = new Map<string, { id: string; name: string; wins: number; losses: number; draws: number }>();
   for (const fight of fights) {
@@ -331,7 +348,7 @@ function placeStats(events: VenueEventRef[]) {
   return {
     events: [...events.filter((event) => !event.complete), ...held],
     results: methodCounts(fights),
-    ufc_results: methodCounts(index.fights),
+    ufc_results: results.totals,
     title_bouts: fights.filter(isTitle).sort((a, b) => b.date.localeCompare(a.date) || a.ord - b.ord).map((fight) => ({
       fight_id: fight.id, event_id: fight.eventId, event_name: fight.eventName, date: fight.date,
       division: fight.weightClass, interim: fight.titleType === "interim",
@@ -364,12 +381,13 @@ export function venuePage(slug: string): unknown | null {
 }
 
 export function locationPage(slug: string): unknown | null {
-  const location = venueIndex().locations.get(slug);
+  const index = venueIndex();
+  const location = index.locations.get(slug);
   if (!location) return null;
   const venues = new Map<string, { slug: string; name: string; events: number; upcoming: number }>();
   for (const event of location.events) {
     if (!event.venue) continue;
-    const venue = venueIndex().bySlug.get(event.venue.slug)!;
+    const venue = index.bySlug.get(event.venue.slug)!;
     const entry = venues.get(venue.slug) ?? { slug: venue.slug, name: venue.name, events: 0, upcoming: 0 };
     if (event.complete) entry.events += 1; else entry.upcoming += 1;
     venues.set(venue.slug, entry);

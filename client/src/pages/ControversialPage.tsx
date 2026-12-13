@@ -1,3 +1,4 @@
+import { DEFAULT_SORT, SHOW_LABELS, SORTS } from "../controversy";
 import type { ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { ComebackRow as Comeback, ComebacksList, ControversialList, ControversialShow, ControversyRow as Decision } from "../api";
@@ -6,8 +7,9 @@ import PageToolbar, { BROWSE_WIDE, FilterSelect, ListHead, ToolbarSearch } from 
 import OptionsSheet from "../components/OptionsSheet";
 import { PANEL } from "../components/chartTokens";
 import BrowseTabs, { BrowsePending } from "../components/BrowseTabs";
-import ControversyRow, { ComebackRow, ControversyMethod, DEFAULT_SORT, SHOW_LABELS, SORTS } from "../components/ControversyRow";
-import { LoadMore, useInfiniteList } from "../components/InfiniteList";
+import ControversyRow, { ComebackRow, ControversyMethod } from "../components/ControversyRow";
+import { useInfiniteList } from "../useInfiniteList";
+import { LoadMore } from "../components/InfiniteList";
 import { segmentedGroup, segmentedIdle, segmentedOption, segmentedSelected } from "../components/segmented";
 import { useRouteScrollRestoration } from "../navigationState";
 import useMediaQuery from "../useMediaQuery";

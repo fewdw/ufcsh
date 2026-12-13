@@ -84,3 +84,33 @@ test("an opponent matched to a directory entry with no profile links out to Sher
   db.prepare("UPDATE fights SET f2_id = ? WHERE id = ?").run(directoryId, fightId);
   assert.equal((await opponent()).id, directoryId);
 });
+
+test("a verified opponent's booking can resolve an omitted middle name only with matching birth date and totals", async t => {
+  const fighter = "face000000000041", opponent = "face000000000042", event = "face000000000043", fight = "face000000000044";
+  t.after(() => {
+    db.prepare("DELETE FROM career_bouts WHERE fighter_id = ?").run(fighter);
+    db.prepare("DELETE FROM career_profiles WHERE fighter_id IN (?, ?)").run(fighter, opponent);
+    db.prepare("DELETE FROM fights WHERE id = ?").run(fight);
+    db.prepare("DELETE FROM events WHERE id = ?").run(event);
+    db.prepare("DELETE FROM fighters WHERE id IN (?, ?)").run(fighter, opponent);
+  });
+  db.prepare("INSERT INTO fighters (id, name, norm_name, wins, birth_date) VALUES (?, 'Alex Lee Green', 'alex lee green', 1, '1992-01-01')").run(fighter);
+  db.prepare("INSERT INTO fighters (id, name, norm_name) VALUES (?, 'Test Rival', 'test rival')").run(opponent);
+  db.prepare("INSERT INTO events (id, name, date, complete) VALUES (?, 'UFC Test', '2030-01-01', 0)").run(event);
+  db.prepare("INSERT INTO fights (id, event_id, f1_id, f1_name, f2_id, f2_name) VALUES (?, ?, ?, 'Alex Lee Green', ?, 'Test Rival')").run(fight, event, fighter, opponent);
+  db.prepare("INSERT INTO career_profiles (fighter_id, source, status, source_url) VALUES (?, 'sherdog', 'verified', 'https://www.sherdog.com/fighter/Test-Rival-123')").run(opponent);
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url.includes("/search/")) return Response.json({ error: "search unavailable" });
+    if (url.endsWith("Test-Rival-123")) return new Response(`<div class="fight_card_preview">
+      <div class="fighter"><h3><a href="/fighter/Alex-Green-456">Alex Green</a></h3></div></div>`);
+    return new Response(`<div class="fighter-title"><span class="fn">Alex Green</span></div>
+      <span itemprop="birthDate">Jan 2, 1992</span>
+      <div class="module fight_history"><table class="fighter"><tr><td>win</td><td>Regional Foe</td>
+      <td>Regional Show<span class="sub_line">Jan / 01 / 2025</span></td><td>KO</td><td>1</td><td>1:00</td></tr></table></div>`);
+  });
+  assert.equal(await syncCareerRecord(fighter), false, "wrong birthday");
+  db.prepare("UPDATE fighters SET birth_date = '1992-01-02', wins = 2 WHERE id = ?").run(fighter);
+  assert.equal(await syncCareerRecord(fighter), false, "one win missing");
+  db.prepare("UPDATE fighters SET wins = 1 WHERE id = ?").run(fighter);
+  assert.equal(await syncCareerRecord(fighter), true);
+});

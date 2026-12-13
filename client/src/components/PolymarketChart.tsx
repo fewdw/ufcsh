@@ -46,6 +46,14 @@ function ChartWindow({ data, model }: { data: MarketDetail; model: Model }) {
       : 42 + ((at - range.from) / (range.to - range.from)) * 650;
   const y = (p: number) => 18 + (1 - p) * 150;
   const maxGap = chartGap(model.points, model.fightScope);
+  // A lone observation between gaps has no line segment to draw.
+  const isolated = model.adjusted
+    ? points.filter(
+        (p, i) =>
+          (!i || p.at - points[i - 1].at > maxGap) &&
+          (i === points.length - 1 || points[i + 1].at - p.at > maxGap),
+      )
+    : [];
   const path = (flip: boolean) =>
     points
       .map(
@@ -53,8 +61,12 @@ function ChartWindow({ data, model }: { data: MarketDetail; model: Model }) {
           `${i === 0 || p.at - points[i - 1].at > maxGap ? "M" : "L"}${x(p.at).toFixed(1)},${y(flip ? 1 - p.p : p.p).toFixed(1)}`,
       )
       .join(" ");
-  const rounds = data.rounds
-    .filter((r) => r.at >= range.from && r.at <= range.to)
+  const { end } = model;
+  const endAt = end?.at;
+  const endVisible = endAt != null && endAt >= range.from && endAt <= range.to;
+  const endFraction = endVisible ? (x(endAt) - 42) / 650 : 0;
+  const rounds = model.rounds
+    .filter((r) => r.at >= range.from && r.at <= range.to && (endAt == null || r.at <= endAt))
     .filter((r, i, rows) => !i || x(r.at) - x(rows[i - 1].at) > 25);
   const inspectPoint = (event: PointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -191,6 +203,12 @@ function ChartWindow({ data, model }: { data: MarketDetail; model: Model }) {
                 vectorEffect="non-scaling-stroke"
                 strokeLinejoin="round"
               />
+              {isolated.map((p) => (
+                <g key={p.at}>
+                  <circle cx={x(p.at)} cy={y(p.p)} r="2" fill="#3b82f6" />
+                  <circle cx={x(p.at)} cy={y(1 - p.p)} r="2" fill="#ef4444" />
+                </g>
+              ))}
               <line
                 x1={x(point.at)}
                 x2={x(point.at)}
@@ -199,7 +217,30 @@ function ChartWindow({ data, model }: { data: MarketDetail; model: Model }) {
                 stroke="currentColor"
                 className="text-zinc-400"
               />
+              {endVisible && (
+                <line
+                  x1={x(endAt)}
+                  x2={x(endAt)}
+                  y1="16"
+                  y2="168"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  vectorEffect="non-scaling-stroke"
+                  className="text-amber-600 dark:text-amber-400"
+                />
+              )}
             </svg>
+            {endVisible && end && (
+              <span
+                className="pointer-events-none absolute top-0 whitespace-nowrap text-[10px] font-semibold tabular-nums text-amber-800 dark:text-amber-400"
+                style={{
+                  left: `calc(2.25rem + (100% - 2.25rem) * ${endFraction})`,
+                  transform: `translateX(-${endFraction * 100}%)`,
+                }}
+              >
+                {end.estimated ? "≈ " : ""}{end.label}
+              </span>
+            )}
             {rounds.map((r) => (
               <span
                 key={r.round}
@@ -271,6 +312,16 @@ function ChartWindow({ data, model }: { data: MarketDetail; model: Model }) {
           ) : null}
         </>
       ) : null}
+      {end && (endAt == null || endAt < model.domain.from || endAt > model.domain.to) && (
+        <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+          {end.label} · {endAt == null ? "Chart timing unavailable" : "Outside recorded prices"}
+        </p>
+      )}
+      {model.adjusted && (
+        <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+          Round times are approximate due to the broadcast delay.
+        </p>
+      )}
       {data.historyError ? (
         <p
           role="status"
@@ -435,6 +486,13 @@ function RangeNavigator({
         className="pointer-events-none absolute inset-y-0 right-0 bg-zinc-300/50 dark:bg-zinc-950/60"
         style={{ width: `${100 - right}%` }}
       />
+      {model.end?.at != null && model.end.at >= domain.from && model.end.at <= domain.to && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-amber-600 dark:bg-amber-400"
+          style={{ left: `${((model.end.at - domain.from) / width) * 100}%` }}
+        />
+      )}
       <button
         type="button"
         aria-label="Move selected time window"

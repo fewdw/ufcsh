@@ -62,8 +62,21 @@ export function readSnapshot(key: string): Snapshot | null {
   } catch { return null; }
 }
 
+/** A confirmed missing resource must not reappear on reload, even if
+ * its previous response is still waiting for the idle write. */
+export function removeSnapshot(key: string): void {
+  queued.delete(key);
+  const store = storage();
+  if (!store) return;
+  const current = loadIndex(store);
+  store.removeItem(PREFIX + key);
+  current.entries = current.entries.filter(([name]) => name !== key);
+  saveIndex(store);
+}
+
 /** Forget every saved answer, to make room for a reader's own choices. */
 export function dropSnapshots(): void {
+  queued.clear();
   const store = storage();
   if (!store) return;
   const current = loadIndex(store);

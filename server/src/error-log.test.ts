@@ -74,3 +74,23 @@ test("an upstream that is overloaded, rate-limiting or unreachable is transient;
   assert.ok(!isTransientUpstream(new Error("HTTP 404 for https://api.fightodds.io/gql")));
   assert.ok(!isTransientUpstream(new Error('fightodds: Cannot query field "x"')));
 });
+
+test("a new same-site 404 stays visible above a stale burst without losing either count", () => {
+  const db = new DatabaseSync(":memory:");
+  let clock = Date.UTC(2026, 11, 8);
+  const log = new ErrorLog(db, () => clock);
+  for (let i = 0; i < 110; i++) {
+    const row = { status: 404, method: "GET", path: `/fights/${i}`, fromSite: true };
+    log.record(row);
+    log.record(row);
+  }
+  clock += DAY;
+  log.record({ status: 404, method: "GET", path: "/missing", fromSite: true });
+  clock += DAY;
+  log.record({ status: 404, method: "GET", path: "/external" });
+  const list = log.list();
+  assert.equal(list.notFound[0].path, "/missing");
+  assert.equal(list.totals.notFoundFromSite, 221);
+  assert.equal(list.totals.notFound, 222);
+  db.close();
+});

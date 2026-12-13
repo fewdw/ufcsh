@@ -30,5 +30,10 @@
   "devDependencies": {
     "@types/node": "^26.0.0",
     "typescript": "^5.6.0"
+  },
+  "overrides": {
+    "cheerio": {
+      "css-what": "8.1.0"
+    }
   }
 }

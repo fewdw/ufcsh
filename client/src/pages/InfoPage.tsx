@@ -101,9 +101,12 @@ export default function InfoPage() {
           </Section>
 
           <Section id="changelog">
-            <p><time dateTime="2026-12-04">December 4, 2026</time></p>
+            <p><time dateTime="2026-12-13">December 13, 2026</time></p>
             <ul>
-              <li>Upcoming cards reflect late opponent changes again when UFCStats updates a bout.</li>
+              <li>Fight cards, stats and officials’ profiles load faster.</li>
+              <li>Live bouts follow the published running order. Missing results show as pending.</li>
+              <li>Fighter records handle overnight events and delayed results more accurately.</li>
+              <li>Polymarket charts now mark when a fight ended.</li>
             </ul>
           </Section>
         </div>
