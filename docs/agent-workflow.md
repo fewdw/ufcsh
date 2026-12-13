@@ -1,7 +1,58 @@
-# VPS dev review and resource limits
+# Working across threads and releases
 
 Task, preview, CI and merge rules are in `AGENTS.md`; local previews are in
 [local development](local-development.md). This page covers what those leave out.
+
+## Start or resume
+
+Use `./tools/status.sh` to see the last fetched release refs, recent unreleased
+commits, disk space, seed time, active previews and task checkouts. It compares
+local heads with the newest matching PR among the last 100 targeting develop.
+An unknown PR or a closed PR can still have valuable local work. No cleanup runs.
+Check open PRs separately for work with no local checkout.
+
+Keep one thread responsible for a change through review. For overlapping
+requests, compare scope and head commits before opening another branch.
+For a handoff, put the expected behavior, a reproducer or regression test,
+the checks run and any remaining risk in the draft PR. Keep private review
+links in chat. For repeated review findings, turn the failure class into
+a table of examples, including cases that must remain unchanged.
+
+## Fast feedback
+
+On a fresh checkout, `./start` installs both projects. For server work alone,
+`./tools/heavy.sh npm ci --prefix server` is enough to start testing.
+
+```sh
+./tools/test-server.sh card-sections.test.ts bfo-boards.test.ts
+./tools/test-server.sh                       # all server tests
+```
+
+Use file names relative to `server/src`. The runner copies the nightly
+development archive before opening it, migrates the private copy, disables sync
+and runs files serially. It discards the copy after the run. The seed must
+be a standalone snapshot from `tools/refresh-seed.sh`. For a private database
+with pending WAL writes, use `DATA_DIR=/absolute/private/path ./tools/heavy.sh npm test --prefix server`
+so SQLite takes a consistent backup. The scoring migration test uses invented
+accounts. No private seed goes to GitHub Actions.
+
+## Merge and release recovery
+
+Only one merge or release script runs in this clone at a time. Each checks the
+PR head and its CI workflow. Other threads can build, test and push tasks.
+If develop moves during CI, rerun the task merge to update and test the new head.
+If cleanup stops after a successful merge, inspect the retained checkout and
+branches for newer work before deciding what to keep.
+
+When a release stops after GitHub merges, fix or rerun the failed deployment
+if necessary, then repeat `./tools/release.sh`. It resumes only if the second
+parent of main is the current develop commit and their trees match. It checks
+the deployment for that exact main commit before advancing develop. Diverging
+branches require inspection. Never force-push either shared branch.
+
+Readiness confirms the app can serve. For delayed imports, also name the
+expected result, the next scheduled read, and whether the data has actually
+changed. See [production](production.md) for backup and rollback procedures.
 
 ## VPS dev review (only when asked)
 

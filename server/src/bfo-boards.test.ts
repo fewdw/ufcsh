@@ -1,4 +1,5 @@
 import test from "node:test";
+import { mockFetch } from "./mock-fetch.ts";
 import assert from "node:assert/strict";
 import { db, getMeta, setMeta } from "./db.ts";
 import { syncKalshiOdds, syncMethodOddsForEvent } from "./sync.ts";
@@ -31,7 +32,7 @@ test("one unreadable board on a date is reported, and the readable one's props a
     VALUES (?, ?, 0, 'Light Heavyweight', 'face0000000000b3', 'face0000000000b4', 'Jiri Prochazka', 'Navajo Stirling')`).run(fightId, eventId);
   const broken = "https://www.bestfightodds.com/events/ufc-board-fixture-9001";
   const readable = "https://www.bestfightodds.com/events/ufc-board-fixture-9002";
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+  mockFetch(t, async (input: string | URL | Request) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.includes("sitemap")) {
       return new Response([broken, readable].map((loc) => `<url><loc>${loc}</loc><lastmod>2099-03-07</lastmod></url>`).join(""));
@@ -73,7 +74,7 @@ test("a completed card's final props are re-read only on an admin's request, whi
   write.run(fo, stale, "https://fightodds.io/fights/first-one-vs-second-two-1/odds");
   const totals = (id: number) => `<tr class="pr"><th scope="row">Over 2&amp;#189; rounds</th><td class="but-sgp" data-li="[21,1,${id},32,0]"><span>-140</span></td><td class="button-cell but-sip" data-li="[1,${id},32,0]"></td></tr>
     <tr class="pr"><th scope="row">Under 2&amp;#189; rounds</th><td class="but-sgp" data-li="[21,2,${id},32,0]"><span>+110</span></td><td class="button-cell but-sip" data-li="[2,${id},32,0]"></td></tr>`;
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+  mockFetch(t, async (input: string | URL | Request) => {
     const requested = String(input instanceof Request ? input.url : input);
     if (requested !== url) return new Response("");
     return new Response(`<table class="odds-table"><thead><tr><th></th><th data-b="21">FanDuel</th></tr></thead><tbody>
@@ -143,7 +144,7 @@ test("an upcoming card's board sets each bout's line on its own fighters, fills 
       <tr><th scope="row"><a href="/fighters/rex-absent-4">Rex Absent</a></th><td data-li="[21,2,45576]"><span>+110</span></td><td class="but-si" data-li="[2,45576]"></td></tr>
     </tbody></table>`;
   const charts: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+  mockFetch(t, async (input: string | URL | Request) => {
     const requested = String(input instanceof Request ? input.url : input);
     if (requested === url) return new Response(html());
     if (requested.includes("/api/ggd?m=45574")) {
@@ -209,7 +210,7 @@ test("an upcoming card's board sets each bout's line on its own fighters, fills 
 
 test("Kalshi prices a bout no book has, on its own fighters, never replaces a book's line, and lists bouts we can't match", async (t) => {
   // Its chart is the only request: an empty one.
-  t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ candlesticks: [] })));
+  mockFetch(t, async () => new Response(JSON.stringify({ candlesticks: [] })));
   const eventId = "face0000000000k1", [open, priced, misspelt, thin] = ["face0000000000k2", "face0000000000k3", "face0000000000k4", "face0000000000kb"];
   const unmatched = getMeta("odds_unmatched");
   t.after(() => {
@@ -323,7 +324,7 @@ test("a known card publishes every current price before looking up opens, even w
   const empty = '<tr class="pr"><th scope="row">Prochazka wins by submission</th><td class="but-sip" data-li="[1,45574,9,1]"></td></tr>';
   const requests: string[] = [];
   let atFirstChart: unknown;
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+  mockFetch(t, async (input: string | URL | Request) => {
     const request = String(input);
     requests.push(request);
     if (request === url) return new Response(html.replace("</tbody>", empty + extra + "</tbody>"));

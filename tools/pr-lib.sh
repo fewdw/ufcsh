@@ -21,33 +21,41 @@ wait_head() {
   die "PR #$pr head is not $sha"
 }
 
-# Check runs on SHA as "name status conclusion url" lines (`gh pr checks
-# --json` needs a newer gh than the home server has).
-checks_on() {
-  gh api "repos/$gh_repo/commits/$1/check-runs?per_page=100" \
-    --jq '.check_runs[] | "\(.name) \(.status) \(.conclusion) \(.html_url)"'
+# Only one local task may advance develop or main at a time. Other threads
+# can still fetch, test and push their own branches throughout CI.
+exec 7>"$clone/.git/ufcsh-integration.lock"
+flock -n 7 || die "another merge or release is running; retry after it finishes"
+
+# The same SHA can have checks from other workflows or an earlier ready event.
+# Match this workflow and PR, and require its actual checks job to have passed.
+pr_run() {
+  gh api "repos/$gh_repo/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$2" |
+    jq -r --argjson pr "$1" '.workflow_runs | map(select(any(.pull_requests[]; .number == $pr))) |
+      first // empty | "\(.id) \(.status) \(.conclusion) \(.html_url)"'
 }
 
-# CI runs only when a draft is marked ready (see AGENTS.md). Starts it for the
-# PR's head SHA if it hasn't run there, then waits for every check to finish.
 ensure_ci() {
-  local pr=$1 sha=$2 checks start=$SECONDS
-  checks="$(checks_on "$sha")"
+  local pr=$1 sha=$2 run previous="" start=$SECONDS
+  run="$(pr_run "$pr" "$sha")"
   if [[ "$(gh pr view "$pr" --json isDraft --jq .isDraft)" == true ]]; then
+    previous="${run%% *}"
     gh pr ready "$pr" >/dev/null
     say "Marked #$pr ready; CI started"
-  elif [[ -z "$checks" ]]; then
-    gh pr ready --undo "$pr" >/dev/null && gh pr ready "$pr" >/dev/null
+  elif [[ -z $run ]]; then
+    gh pr ready --undo "$pr" >/dev/null
+    gh pr ready "$pr" >/dev/null
     say "Restarted CI on #$pr"
   fi
   while :; do
-    checks="$(checks_on "$sha")"
-    if [[ -n "$checks" ]]; then
-      if awk '$2 == "completed" && $3 !~ /^(success|skipped|neutral)$/ { bad = 1 } END { exit !bad }' <<<"$checks"; then
-        printf '  %s\n' "$checks" >&2
-        die "CI failed on #$pr; fix it, push, and run this again"
+    run="$(pr_run "$pr" "$sha")"
+    if [[ -n $run && ${run%% *} != "$previous" ]]; then
+      if [[ $run == *" completed "* ]]; then
+        [[ $run == *" completed success "* ]] || die "CI failed on #$pr: ${run##* }"
+        [[ "$(gh run view "${run%% *}" --json jobs --jq '.jobs[] | select(.name == "checks") | .conclusion')" == success ]] ||
+          die "CI did not pass on #$pr: ${run##* }"
+        say "CI passed on #$pr"
+        return
       fi
-      awk '$2 != "completed" { busy = 1 } END { exit busy }' <<<"$checks" && { say "CI passed on #$pr"; return 0; }
     elif (( SECONDS - start > 120 )); then
       die "no CI run appeared on #$pr after 2 minutes"
     fi
