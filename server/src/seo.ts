@@ -28,6 +28,7 @@ export type PageSeo = {
   noindex?: boolean;
   /** On "/": the card it opens (`landingEvent`), named on `<html data-landing>`. */
   landing?: string;
+  finishedFight?: boolean;
   /** Plain HTML placed in <noscript>: what the page is, with links onward. */
   summary?: string;
   /** With status 301: the page this address plainly means. */
@@ -189,6 +190,7 @@ function pageSeoFor(pathname: string): PageSeo {
     const result = winner && fight.method ? ` ${winner} won by ${fight.method}${fight.round ? ` in round ${fight.round}` : ""}.` : "";
     return {
       ...DEFAULT,
+      finishedFight: complete,
       title: `${name} | ufc.sh`,
       description: `${name} at ${fight.event_name}: ${fight.weight_class} odds, tale of the tape, fighter statistics${complete ? " and result" : ""}.${result}`,
       canonical: `${SITE_URL}/fights/${fight.id}`,
@@ -360,6 +362,7 @@ export function injectPageSeo(html: string, pathname: string, seo = pageSeo(path
     const json = JSON.stringify(seo.structuredData).replace(/</g, "\\u003c");
     result = result.replace("</head>", `    <script id="route-structured-data" type="application/ld+json">${json}</script>\n  </head>`);
   }
+  if (seo.finishedFight) result = result.replace("<html ", "<html data-finished-fight ");
   if (seo.landing && /^[a-f0-9]{16}$/.test(seo.landing)) result = result.replace(/<html([^>]*)>/, (_, attributes) => `<html${attributes} data-landing="${seo.landing}">`);
   if (seo.summary) result = result.replace(/<noscript>[\s\S]*?<\/noscript>/, () => `<noscript>${seo.summary}<p>ufc.sh needs JavaScript for its interactive cards, charts and odds.</p></noscript>`);
   return result;

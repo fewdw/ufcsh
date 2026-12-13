@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { completeRecordBefore, fightIndex, mergeUfcBouts, professionalBoutsBefore, ufcBoutsBefore, type CareerBout } from "./fight-index.ts";
+import { completeRecordBefore, fightIndex, mergeUfcBouts, withLatestResult, professionalBoutsBefore, ufcBoutsBefore, type CareerBout } from "./fight-index.ts";
 import { getFighterPreview, resolvePublicApi } from "./api.ts";
 
 const bout = (patch: Partial<CareerBout> = {}): CareerBout => ({
@@ -59,7 +59,9 @@ test("Matthieu Duclos carries his Contender Series loss into his UFC debut", () 
     { outcome: "loss", opponent: "Marco Tulio" },
   ]);
 
-  assert.deepEqual(fighter.ufcBouts.filter(b => b.date <= debut.date).map(b => b.outcome), ["loss", "win"]);
+  // Later fights change both the live record and the five latest results.
+  const debutHistory = fighter.ufcBouts.filter(bout => bout.date <= debut.date);
+  assert.deepEqual(debutHistory.map(bout => bout.outcome), ["loss", "win"]);
   const preview = getFighterPreview(fighter.id, debut.date) as any;
   assert.equal(preview.recent.length, 5);
   assert.deepEqual(preview.recent.map((row: any) => row.ufc), [true, false, false, false, false]);
@@ -126,4 +128,20 @@ test("historical records include linked results on the UFC event day across midn
         fighter.careerBouts.filter(b => (index.byId.get(b.ufcFightId ?? "")?.date ?? b.date) <= fight.date).length);
     }
   }
+});
+
+test("a verified career can bridge one corroborated result until its source catches up", () => {
+  const first = bout({ ufcFightId: "old" });
+  const latest = bout({ date: "2025-01-01", outcome: "loss", ufcFightId: "new" });
+  const source = [first];
+  const local = [first, latest];
+  const headline = { wins: 1, losses: 1, draws: 0, ncs: 0 };
+  const bridged = withLatestResult(source, local, headline);
+  assert.deepEqual(bridged, local);
+  assert.deepEqual(source, [first]);
+  assert.equal(withLatestResult(bridged, local, headline), bridged);
+  assert.equal(withLatestResult(source, local, { ...headline, losses: 0 }), source);
+  assert.equal(withLatestResult(source, [bout({ ufcFightId: "unmatched" }), latest], headline), source);
+  assert.equal(withLatestResult(source, [first, { ...latest, date: "2024-01-02" }], headline), source);
+  assert.equal(withLatestResult(source, [first, { ...latest, outcome: "nc" }], { ...headline, losses: 0 }), source);
 });

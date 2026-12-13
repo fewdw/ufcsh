@@ -579,7 +579,7 @@ async function getEvent(id: string, rankingType: RankingType): Promise<unknown |
   // bout is placed, unknown bouts could change either broadcast window.
   const sectionsConfirmed = card.every((fight) => fight.segment != null);
   const overdue = resultOverdue(e.date);
-  const open = overdue ? new Set<string>() : betsOpen(e.id);
+  const open = e.complete || overdue ? new Set<string>() : betsOpen(e.id);
   const startsAt = (f: any): number | null =>
     overdue || !sectionsConfirmed || fightIsComplete(f) || fightIsUnderway(f) ? null : estimatedStart(card, Number(f.ord) || 0, times);
 

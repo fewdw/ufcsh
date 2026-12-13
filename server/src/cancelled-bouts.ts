@@ -216,7 +216,7 @@ function divisionAt(id: string | null, date: string): string | undefined {
  *  board's first (its ids are UFCStats'), then the pairings UFCStats itself
  *  dropped, then the article's scrapped bouts, then the pairings its
  *  replacements broke up. */
-export function cardCancellations(card: Card): Cancellation[] {
+function cardBookings(card: Card): Cancellation[] {
   const fights = prepared(`SELECT weight_class, f1_id, f2_id, f1_name, f2_name, f1_replaced, f2_replaced, f1_replaced_id, f2_replaced_id,
     f1_outcome IS NOT NULL OR f2_outcome IS NOT NULL AS fought FROM fights WHERE event_id = ? ORDER BY ord`).all(card.id) as {
     weight_class: string; f1_id: string; f2_id: string; f1_name: string; f2_name: string;
@@ -229,8 +229,11 @@ export function cardCancellations(card: Card): Cancellation[] {
   // A pairing that fought on the card is a stale entry. One still listed for a
   // coming card stands only on the board's word: UFCStats is slower to drop a
   // changed bout than the board, and an article's prose is read less surely.
-  const add = (entry: Omit<Cancellation, "date" | "event_name" | "event_id">, board = false) => {
-    if (listed.some((pair) => (pair.fought || !board) && samePair(pair, entry))) return;
+  const add = (entry: Omit<Cancellation, "date" | "event_name" | "event_id">, boardDivision?: string) => {
+    if (listed.some((pair) => (pair.fought || boardDivision === undefined) && samePair(pair, entry))) return;
+    // Most board entries were fought. Look up both fighters' divisions only
+    // for pairings that can still be cancellations.
+    if (boardDivision !== undefined) entry.division = checked(boardDivision, entry.f1, entry.f2);
     const same = list.find((other) => samePair(other, entry));
     if (!same) {
       list.push({ ...entry, date: card.date, event_name: card.name, event_id: card.id });
@@ -255,7 +258,7 @@ export function cardCancellations(card: Card): Cancellation[] {
     for (const row of onBoard.all(board.pk) as Stored[]) {
       const f1 = { id: row.f1_id, name: row.f1_name };
       const f2 = { id: row.f2_id, name: row.f2_name };
-      add({ key: row.slug, f1, f2, division: checked(row.weight_class, f1, f2), reason: null, source_url: `https://fightodds.io/fights/${row.slug}/odds` }, true);
+      add({ key: row.slug, f1, f2, division: null, reason: null, source_url: `https://fightodds.io/fights/${row.slug}/odds` }, row.weight_class);
     }
   }
 
@@ -302,6 +305,12 @@ export function cardCancellations(card: Card): Cancellation[] {
     }
   }
 
+  return list;
+}
+
+export function cardCancellations(card: Card): Cancellation[] {
+  const list = cardBookings(card);
+  if (list.every(entry => entry.reason != null)) return list;
   const articles = prepared(`SELECT cancelled_json FROM events WHERE cancelled_json IS NOT NULL
     AND date BETWEEN date(?, '-60 days') AND date(?, '+60 days')`).all(card.date, card.date) as { cancelled_json: string }[];
   for (const entry of list) entry.reason ??= articleReason(articles, entry);
@@ -388,7 +397,8 @@ export function cancelledBoutsOf(fighterId: string, fought: Fought[]): Cancelled
       UNION SELECT event_id FROM dropped_bouts WHERE f1_id = ?2 AND confirmed = 1
       UNION SELECT event_id FROM dropped_bouts WHERE f2_id = ?2 AND confirmed = 1)`);
   for (const card of others.all(`%"${fighterId}"%`, fighterId) as Card[]) cards.set(card.id, card);
-  for (const card of cards.values()) entries.push(...cardCancellations(card).filter((entry) => entry.f1.id === fighterId || entry.f2.id === fighterId));
+  // Resolve article reasons below, once per surviving booking for this fighter.
+  for (const card of cards.values()) entries.push(...cardBookings(card).filter((entry) => entry.f1.id === fighterId || entry.f2.id === fighterId));
   if (!entries.length) return [];
   const articles = prepared(`SELECT cancelled_json FROM events WHERE cancelled_json IS NOT NULL
     AND date BETWEEN date(?, '-60 days') AND date(?, '+60 days')`);

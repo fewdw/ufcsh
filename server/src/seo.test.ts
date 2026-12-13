@@ -89,3 +89,17 @@ test("a fighter or bout written by name, or an id with junk pasted after it, red
     assert.equal(pageRedirect(path), null, path);
   }
 });
+
+test("the public summary hint follows the bout result, even before its whole card is complete", () => {
+  const fight = db.prepare("SELECT id FROM fights LIMIT 1").get() as { id: string } | undefined;
+  if (!fight) return;
+  const render = () => injectPageSeo('<html lang="en"><head></head></html>', `/fights/${fight.id}`);
+  db.exec("BEGIN");
+  try {
+    db.prepare("UPDATE events SET complete = 0 WHERE id = (SELECT event_id FROM fights WHERE id = ?)").run(fight.id);
+    db.prepare("UPDATE fights SET f1_outcome = NULL, f2_outcome = NULL WHERE id = ?").run(fight.id);
+    assert.doesNotMatch(render(), /data-finished-fight/);
+    db.prepare("UPDATE fights SET f1_outcome = 'draw', f2_outcome = 'draw' WHERE id = ?").run(fight.id);
+    assert.match(render(), /data-finished-fight/);
+  } finally { db.exec("ROLLBACK"); }
+});

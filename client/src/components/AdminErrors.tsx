@@ -120,7 +120,7 @@ export default function AdminErrors() {
       </section>
 
       <section className="flex flex-col gap-2">
-        <SectionHead title={`Not found · ${whole(http.totals.notFoundFromSite)} from links on this site · ${whole(http.totals.notFound)} in all`} note="Addresses that do not exist (404). Links from this site first; the rest are mostly bots probing for other software.">
+        <SectionHead title={`Not found · ${whole(http.totals.notFoundFromSite)} with a same-site referrer · ${whole(http.totals.notFound)} in all`} note="Requests reporting this site as the referrer appear first, newest first. Bots can send that header too.">
           {http.notFound.length ? <ClearButton onClick={() => clearAll("notFound", "not-found addresses")} label="Clear all not-found addresses">Clear all</ClearButton> : null}
         </SectionHead>
         <List empty="Nothing missing in the last 7 days.">
@@ -128,7 +128,7 @@ export default function AdminErrors() {
         </List>
         {http.notFound.length > 10 ? (
           <button type="button" onClick={() => setAllNotFound(value => !value)} className="self-start text-xs font-medium text-zinc-600 underline">
-            {allNotFound ? "Show fewer" : `Show all ${http.notFound.length}`}
+            {allNotFound ? "Show fewer" : `Show ${http.notFound.length} addresses`}
           </button>
         ) : null}
       </section>

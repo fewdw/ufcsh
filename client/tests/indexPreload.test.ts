@@ -11,12 +11,14 @@ const preload = /<script>([\s\S]*?)<\/script>/.exec(html)![1];
 
 type Listed = { id: string; date: string; status: string; starts_at?: number | null };
 
-async function requested(events: Listed[], now: number, ranking?: "meta", landing?: string) {
+async function requested(events: Listed[], now: number, ranking?: "meta", landing?: string, pathname = "/", finished = false) {
   const urls: string[] = [];
   const respond = (body: unknown) => ({ ok: true, clone: () => ({ json: async () => body }) });
   const context = vm.createContext({
-    location: { pathname: "/" },
-    document: { documentElement: { classList: { add() {} }, style: {}, getAttribute: (name: string) => name === "data-landing" ? landing ?? null : null } },
+    location: { pathname },
+    document: { documentElement: { classList: { add() {} }, style: {},
+      hasAttribute: (name: string) => name === "data-finished-fight" && finished,
+      getAttribute: (name: string) => name === "data-landing" ? landing ?? null : null } },
     localStorage: { getItem: () => (ranking ? JSON.stringify({ rankingSource: ranking }) : null) },
     fetch: (url: string) => { urls.push(url); return Promise.resolve(respond(url === "/api/events" ? events : {})); },
     Date: class extends Date { static now() { return now; } },
@@ -26,6 +28,14 @@ async function requested(events: Listed[], now: number, ranking?: "meta", landin
   await new Promise(resolve => setTimeout(resolve, 0));
   return urls;
 }
+
+test("a direct matchup starts the public summaries early only for a known result", async () => {
+  const path = "/fights/0123456789abcdef";
+  const base = ["/api/live", "/api/events", `/api${path}?ranking=meta`];
+  assert.deepEqual(await requested([], 0, "meta", undefined, path), base);
+  assert.deepEqual(await requested([], 0, "meta", undefined, path, true),
+    [...base, `/api${path}/scores`, `/api${path}/predictions`]);
+});
 
 test("the home page asks early for the card it will open", async () => {
   const cases: [Listed[], number][] = [

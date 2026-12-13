@@ -31,9 +31,13 @@ test("live, result and pending views follow the card across a late addition and 
       assert.ok(card.fights.every((fight: any) => fight.starts_at == null && !fight.bets_open));
       const pending = await api("/api/fights/" + late);
       assert.equal(pending.status, "pending");
-      assert.equal(pageSeo("/fights/" + late).structuredData, undefined);
+      const missedPage = pageSeo("/fights/" + late);
+      assert.equal(missedPage.structuredData, undefined);
+      assert.equal(missedPage.finishedFight, false, "pending results must not preload scores and picks");
       assert.equal(pageSeo("/events/" + event).structuredData, undefined);
-      assert.equal(pageSeo("/fights/" + opener).structuredData?.eventStatus, "https://schema.org/EventCompleted");
+      const finishedPage = pageSeo("/fights/" + opener);
+      assert.equal(finishedPage.structuredData?.eventStatus, "https://schema.org/EventCompleted");
+      assert.equal(finishedPage.finishedFight, true, "a finished bout can preload while the card awaits results");
       assert.equal(pending.prediction_available, false);
       assert.equal(pending.bets_open, false);
       const profile = await api("/api/fighters/" + fighter);
