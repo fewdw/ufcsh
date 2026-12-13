@@ -3,6 +3,30 @@
 Measure first, then change what the measurement points at. This page records
 the targets, how to measure against them, and the last measured results.
 
+## Upcoming sportsbook odds (2026-12-13)
+
+Compared `8299192` with the board-first scheduler on dev-pc, Node 26.10.0.
+Used an isolated database with one 12-bout card tomorrow, a known board URL,
+no stored prices and cold indexes. Mocked HTTP with an indexed profile for
+each fighter, empty profile pages, one two-way line and one posted prop per
+bout on the board. Advanced a simulated clock by the HTTP queue's actual
+delays. These are request counts and minimum pacing delays, excluding
+network and parser time.
+
+| Measure | Before | After |
+| --- | ---: | ---: |
+| Requests before the board | 27 | 0 |
+| Pacing delay until all current lines and props, valid charts | 51 s | 0 s |
+| Total requests, valid opening charts | 52 | 25 |
+| Total requests, unreadable opening charts | 40 | 13 |
+
+Both versions stored all 12 lines and props in both runs, plus 12 openers
+when the charts answered. The first board response now publishes all the
+current prices. Each valid opener still costs two chart reads. If the first
+chart is unreadable, the second is skipped. A split or unknown board can
+still require the index and more event pages. The one-second host gap and
+rate-limit cooldowns are unchanged.
+
 ## Feedback time for archive tests (2026-12-13)
 
 Node 26.10.0 on dev-pc, same nightly development snapshot. Individual

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { DATA_DIR, db, getMeta, setMeta } from "./db.ts";
-import { clearSyncErrors, OUTAGE_MS, outageReport, recentSyncError, recordSyncError, syncStatus } from "./sync-status.ts";
+import { comingOddsFreshness, clearSyncErrors, OUTAGE_MS, outageReport, recentSyncError, recordSyncError, syncStatus } from "./sync-status.ts";
 import { HttpRateLimitError } from "./http.ts";
 import { syncNews } from "./news.ts";
 import { UFCSTATS_REFUSED } from "./scrape/ufcstats.ts";
@@ -60,8 +60,31 @@ test("odds are late when the next card in fight week has no recent price from an
   db.prepare("INSERT INTO odds (fight_id, f1_close, f2_close, source_url, fetched_at) VALUES (?, '-150', '+130', 'https://www.bestfightodds.com/x', ?)").run(fightId, now - 60_000);
   db.prepare("INSERT INTO method_odds (fight_id, markets_json, source_url, fetched_at) VALUES (?, '{}', 'https://www.bestfightodds.com/x', ?)").run(fightId, now - 10 * 3_600_000);
   assert.deepEqual(health(), [[now - 60_000, false], [now - 10 * 3_600_000, true]]);
+  assert.equal(comingOddsFreshness(now + 16 * 60_000).odds.late, true, "three missed fight-week board refreshes");
+  db.prepare("UPDATE events SET date = '2199-01-12' WHERE id = ?").run(eventId);
+  assert.deepEqual(comingOddsFreshness(now).odds, { at: now - 60_000, due: false, late: false }, "show an early line before fight week");
+  db.prepare("DELETE FROM method_odds WHERE fight_id = ?").run(fightId);
+  assert.deepEqual(comingOddsFreshness(now).props, { at: null, due: false, late: false }, "missing early props are not due");
+  db.prepare("UPDATE events SET date = '2199-01-01' WHERE id = ?").run(eventId);
+  db.prepare("UPDATE odds SET f1_close = NULL, f2_close = NULL WHERE fight_id = ?").run(fightId);
+  assert.deepEqual(comingOddsFreshness(now).odds, { at: null, due: true, late: true }, "a check without a price is no refresh");
   db.prepare("UPDATE fights SET f1_outcome = 'win', f2_outcome = 'loss' WHERE id = ?").run(fightId);
   assert.deepEqual(health(), [[null, false], [null, false]], "a card whose bouts are all decided is priced no more");
+});
+
+test("a blocked board is visible without making fallback prices late, and clears on recovery", t => {
+  const saved = getMeta("fightodds_error");
+  t.after(() => setMeta("fightodds_error", saved ?? ""));
+  const board = () => syncStatus().sources.find(source => source.name.startsWith("FightOdds.io"));
+  setMeta("fightodds_error", "HTTP 403 for /gql: Cloudflare blocked this server");
+  assert.equal(board()?.name, "FightOdds.io · blocked");
+  assert.equal(board()?.late, false);
+  setMeta("fightodds_error", "HTTP 429 for /gql");
+  assert.equal(board()?.name, "FightOdds.io · rate limited");
+  setMeta("fightodds_error", "HTTP 403 for /gql: Unknown query");
+  assert.equal(board(), undefined);
+  setMeta("fightodds_error", "");
+  assert.equal(board(), undefined);
 });
 
 test("sources show their last successful read: a failed read never refreshes one", async t => {
@@ -74,7 +97,7 @@ test("sources show their last successful read: a failed read never refreshes one
     db.prepare("DELETE FROM fights WHERE id = ?").run(fightId);
   });
   const names = syncStatus().sources.map(source => source.name);
-  assert.ok(!names.some(name => /FightOdds|Past odds/.test(name)), "nothing depends on FightOdds.io any more");
+  assert.ok(!names.includes("Past odds"));
   const source = (name: string, now = Date.now()) => syncStatus(now).sources.find(entry => entry.name === name);
 
   setMeta("news_read_at", "");

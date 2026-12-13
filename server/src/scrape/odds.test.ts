@@ -8,6 +8,7 @@ import {
   parseEventMethodOddsHtml,
   rangeMiddle,
   scrapeOdds,
+  sportsbookPrices,
   upcomingEventBoards,
   type ScrapedOdds,
 } from "./odds.ts";
@@ -308,4 +309,12 @@ test("a booked bout the source still keeps under Future Events takes that line u
   // Two undated rows for the pair: neither can be told to be this booking.
   page = `<table>${future}${future}</table>`;
   assert.equal(await scrapeOdds("Joshua Van", "Manel Kape", "2099-01-30", `${url}-twice`), null);
+});
+
+test("current sportsbook prices require the same book on both corners and leave out exchanges", () => {
+  const a = { bookmaker: "First", line: "-150" }, b = { bookmaker: "First", line: "+135" };
+  const unmatched = { bookmaker: "Other", line: "+500" };
+  const exchange = { bookmaker: "Kalshi", line: "+120" };
+  assert.deepEqual(sportsbookPrices({ f1: [a, exchange], f2: [unmatched, exchange, b] }), { f1: [a], f2: [b] });
+  assert.deepEqual(sportsbookPrices({ f1: [a], f2: [unmatched] }), { f1: [], f2: [] });
 });

@@ -50,7 +50,7 @@ import { createCommentsHandler } from "./comments-http.ts";
 import { ACCOUNT_SYNC_MS, accountSyncCheck, adminAccounts, syncAccounts } from "./accounts.ts";
 import { GOOGLE_SYNC_MS, GoogleCalendars } from "./google-calendar.ts";
 import { createGoogleCalendarHandler } from "./google-calendar-http.ts";
-import { clearSyncErrors, recentSyncError, syncStatus } from "./sync-status.ts";
+import { clearSyncErrors, FIGHT_WEEK_ODDS_TTL, recentSyncError, syncStatus } from "./sync-status.ts";
 import { adminLive, releasedRounds } from "./live-rounds.ts";
 import { pruneBackups } from "./backup-retention.ts";
 import { ensureImageVariant, normalizeHeadshot, variantPath, type ImageSize } from "./image-variants.ts";
@@ -242,10 +242,9 @@ function fightOdds(fightId: string, includeMethodOdds = false): unknown {
   const corners = (o?.books_json || o?.kalshi_json)
     ? prepared("SELECT f.f1_id, f.f2_id, e.date FROM fights f JOIN events e ON e.id = f.event_id WHERE f.id = ?").get(fightId) as { f1_id: string; f2_id: string; date: string } | undefined
     : undefined;
-  // A card's board is read every 15 minutes in fight week and at least every
-  // 6 hours further out (syncUpcomingMethodOdds); books older than twice that
-  // are no offer.
-  const booksFor = corners && Date.parse(`${corners.date}T00:00:00Z`) - Date.now() <= 7 * 86_400_000 ? 2 * 3_600_000 : 12 * 3_600_000;
+  // Stop showing a sportsbook offer after three missed fight-week reads.
+  // Further out, allow two of the longest (six-hour) board intervals.
+  const booksFor = corners && Date.parse(`${corners.date}T00:00:00Z`) - Date.now() <= 7 * 86_400_000 ? FIGHT_WEEK_ODDS_TTL : 12 * 3_600_000;
   let props = null;
   if (method) {
     try {
