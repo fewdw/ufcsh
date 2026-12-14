@@ -1,6 +1,6 @@
-import { Link } from "react-router-dom";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { RotateCcw, X } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Check, Link2, RotateCcw, X } from "lucide-react";
 import OptionsSheet, { SHEET_SELECT, SheetField, SwitchRow } from "../components/OptionsSheet";
 import { useApi } from "../api";
 import type { StatChip, StatsDashboard, StatsLeader } from "../api";
@@ -11,9 +11,11 @@ import { segmentedGroup, segmentedIdle, segmentedSelected } from "../components/
 import { formatValue, PANEL } from "../components/chartTokens";
 import { useSeo } from "../seo";
 import { useHistoryState, useRememberedState, useRouteScrollRestoration } from "../navigationState";
-import { DEFAULT_SETTINGS, parseStatsSettings, STATS_CHOICES, statsRequest, type Method, type Metric, type StatsSettings } from "../statsDefaults";
+import { parseStatsLink, statsLink } from "../statsLinks";
+import { DEFAULT_SETTINGS, parseStatsSettings, ROW_COUNTS, STATS_CHOICES, statsRequest, type StatsView, type Method, type Metric, type StatsSettings } from "../statsDefaults";
 
 const shell = PANEL;
+const NO_FIGHTERS: PickedFighter[] = [];
 const selectClass = "max-w-full rounded-full border border-zinc-200 bg-zinc-50 py-1 pl-2.5 pr-7 text-[10px] font-medium text-zinc-700 outline-none transition hover:border-zinc-300 focus:border-zinc-400";
 
 type Update = <K extends keyof StatsSettings>(key: K, value: StatsSettings[K]) => void;
@@ -656,34 +658,58 @@ function RowPortrait({ row }: { row: StatsLeader }) {
   return <span className="shrink-0"><Avatar src={row.photo_url} name={row.name} size="xs" /></span>;
 }
 
+function CopyStatsLink({ board, title, view }: { board: string; title: string; view: StatsView }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    const url = new URL(statsLink(board, view), window.location.origin).href;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      window.prompt("Copy this leaderboard link", url);
+    }
+  };
+  return (
+    <button type="button" onClick={copy} title={copied ? "Copied!" : "Copy link"}
+      aria-label={`Copy link to ${title}`}
+      className="float-right -mr-1 -mt-1 ml-1 grid h-8 w-8 place-items-center rounded-full text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900">
+      {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Link2 className="h-4 w-4" />}
+      <span className="sr-only" role="status">{copied ? "Link copied" : ""}</span>
+    </button>
+  );
+}
+
 function Leaderboard({
   board,
-  settings,
+  view,
   update,
   stale,
   busy,
   fighterSelected,
   pinnedFighterIds,
-  division,
 }: {
   board: StatsDashboard["leaderboards"][number];
-  settings: StatsSettings;
+  view: StatsView;
   update: Update;
   stale: boolean;
   busy: boolean;
   fighterSelected: boolean;
   pinnedFighterIds: ReadonlySet<string>;
-  division: string;
 }) {
-  const rowsScroll = useRouteScrollRestoration<HTMLDivElement>(`stats-board:${board.key}`);
+  const { division, settings } = view;
+  const { search } = useLocation();
+  const rowsScroll = useRouteScrollRestoration<HTMLDivElement>(`stats-board:${board.key}${search}`);
   const group = board.key in GROUPS ? GROUPS[board.key as keyof typeof GROUPS] : null;
   return (
     // Three rows — title with its definition, controls, list — shared through subgrid
     // with every card on the same line of the grid: each header row takes the
     // height of the tallest card beside it, so titles, definitions, controls
     // and the first ranked row all line up without reserving empty space.
-    <section aria-busy={busy} className={`${shell} row-span-3 grid min-w-0 grid-rows-subgrid gap-0 overflow-hidden transition-opacity ${stale ? "opacity-70 delay-200" : ""}`}>
+    <section id={`stats-${board.key}`} tabIndex={-1} aria-label={board.title} aria-busy={busy}
+      className={`${shell} row-span-3 grid min-w-0 grid-rows-subgrid gap-0 overflow-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 transition-opacity ${stale ? "opacity-70 delay-200" : ""}`}>
       <div className="px-4 pb-1 pt-3.5" title={board.description}>
+        <CopyStatsLink board={board.key} title={board.title} view={view} />
         {group ? (
           <div className={`${segmentedGroup} inline-flex`} role="group" aria-label={group.label}>
             {group.options.map((option) => (
@@ -749,8 +775,6 @@ function Leaderboard({
     </section>
   );
 }
-
-const ROW_COUNTS = Array.from({ length: 15 }, (_, index) => String((index + 1) * 10));
 
 function FiltersMenu({
   years,
@@ -880,20 +904,24 @@ function FilterChip({ label, onClear, children }: { label: string; onClear: () =
 }
 
 export default function StatsPage() {
-  const [division, setDivision] = useRememberedState("stats:division", STATS_CHOICES.division);
-  const [includeWomen, setIncludeWomen] = useRememberedState("stats:includeWomen", STATS_CHOICES.includeWomen);
-  const [includeInactiveFighters, setIncludeInactiveFighters] = useRememberedState("stats:includeInactiveFighters", STATS_CHOICES.includeInactiveFighters);
-  const [showMoreInfo, setShowMoreInfo] = useRememberedState("stats:showMoreInfo", STATS_CHOICES.showMoreInfo);
-  const [keepFullLists, setKeepFullLists] = useRememberedState("stats:keepFullLists", STATS_CHOICES.keepFullLists);
-  const [settings, setSettings] = useRememberedState<StatsSettings>("stats:settings", DEFAULT_SETTINGS, parseStatsSettings);
-  const [selectedFighters, setSelectedFighters] = useHistoryState<PickedFighter[]>("stats:fighters", []);
+  const { search, key } = useLocation();
+  const shared = useMemo(() => parseStatsLink(search), [search]);
+  const [division, setDivision] = useRememberedState("stats:division", STATS_CHOICES.division, undefined, shared?.division);
+  const [includeWomen, setIncludeWomen] = useRememberedState("stats:includeWomen", STATS_CHOICES.includeWomen, undefined, shared?.includeWomen);
+  const [includeInactiveFighters, setIncludeInactiveFighters] = useRememberedState("stats:includeInactiveFighters", STATS_CHOICES.includeInactiveFighters, undefined, shared?.includeInactiveFighters);
+  const [showMoreInfo, setShowMoreInfo] = useRememberedState("stats:showMoreInfo", STATS_CHOICES.showMoreInfo, undefined, shared?.showMoreInfo);
+  const [keepFullLists, setKeepFullLists] = useRememberedState("stats:keepFullLists", STATS_CHOICES.keepFullLists, undefined, shared?.keepFullLists);
+  const [settings, setSettings] = useRememberedState<StatsSettings>("stats:settings", DEFAULT_SETTINGS, parseStatsSettings, shared?.settings);
+  // Until the first local edit, a shared comparison gets its names and photos
+  // from the same response as the boards. Clearing all picks is an explicit [].
+  const [picked, setSelectedFighters] = useHistoryState<PickedFighter[] | null>("stats:fighters", null);
   const [resetTurns, setResetTurns] = useState(0);
 
-  const viewOf = (next: StatsSettings) => statsRequest({
-    division, includeWomen, includeInactiveFighters, showMoreInfo, keepFullLists, settings: next,
-    fighterIds: selectedFighters.map((fighter) => fighter.id),
-  });
-  const request = viewOf(settings);
+  const view = {
+    division, includeWomen, includeInactiveFighters, showMoreInfo, keepFullLists, settings,
+    fighterIds: picked?.map(fighter => fighter.id) ?? shared?.fighterIds ?? [],
+  };
+  const request = statsRequest(view);
 
   const { data, loading, error, retry } = useApi<StatsDashboard>(request, 5 * 60_000);
   const [displayed, setDisplayed] = useState<StatsDashboard | null>(null);
@@ -901,6 +929,7 @@ export default function StatsPage() {
     if (data) setDisplayed(data);
   }, [data]);
   const dashboard = data ?? displayed;
+  const selectedFighters = picked ?? (shared ? dashboard?.selectedFighters : null) ?? NO_FIGHTERS;
 
   // The cards keep the one order they are defined in: it is what makes
   // "the third card is Output" true of every visit and every reader.
@@ -919,7 +948,7 @@ export default function StatsPage() {
   const updateCard = (boardKey: string): Update => (key, value) => {
     const base = building.current?.from === settings ? building.current.next : settings;
     building.current = { from: settings, next: { ...base, [key]: value } };
-    const next = viewOf(building.current.next);
+    const next = statsRequest({ ...view, settings: building.current.next });
     const boards = new Set([boardKey, ...(SHARED_CARD_SETTINGS[key] ?? [])]);
     if ((loading || error) && cardChange?.request === request) for (const board of cardChange.boards) boards.add(board);
     setCardChange({ request: next, boards });
@@ -928,7 +957,17 @@ export default function StatsPage() {
   const stale = Boolean(loading || error);
   const staleBoards = stale && cardChange?.request === request ? cardChange.boards : null;
 
-  const pageScroll = useRouteScrollRestoration<HTMLDivElement>("stats:page", Boolean(dashboard));
+  const ready = Boolean(dashboard);
+  // Direct visits can share the browser's initial history key across links.
+  const pageScroll = useRouteScrollRestoration<HTMLDivElement>(`stats:page${search}`, ready);
+  useLayoutEffect(() => {
+    // Let Back restore the reader's own scroll position.
+    if (ready && shared && pageScroll.current?.scrollTop === 0) {
+      const board = document.getElementById(`stats-${shared.board}`);
+      board?.focus({ preventScroll: true });
+      board?.scrollIntoView({ block: "nearest" });
+    }
+  }, [ready, shared, key, pageScroll]);
   useSeo({
     title: "UFC Statistics & Leaderboards",
     description: "Configurable UFC leaderboards for records, finishing, output, context, the betting market, and the fights, judges and referees themselves.",
@@ -1061,13 +1100,12 @@ export default function StatsPage() {
             <Leaderboard
               key={board.key}
               board={board}
-              settings={settings}
+              view={view}
               update={updateCard(board.key)}
               stale={stale && (!staleBoards || staleBoards.has(board.key))}
               busy={Boolean(loading) && (!staleBoards || staleBoards.has(board.key))}
               fighterSelected={selectedFighters.length > 0}
               pinnedFighterIds={pinnedFighterIds}
-              division={division}
             />
           ))}
         </div>

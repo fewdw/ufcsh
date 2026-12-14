@@ -1788,6 +1788,8 @@ export function getStats(params: URLSearchParams): unknown {
 
   return {
     division: selectedDivision,
+    // A linked comparison needs names even when a fighter qualifies for no rows.
+    selectedFighters: selectedFighters.map(({ id, name, photoUrl }) => ({ id, name, photo_url: photoUrl })),
     divisions,
     years: Array.from({ length: currentYear - index.firstYear + 1 }, (_, i) => currentYear - i),
     limit,
