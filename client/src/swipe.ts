@@ -23,7 +23,7 @@ export function dragOffset(dx: number, span: number, available: boolean) {
 // past the destination. The compositor interpolates at the display's cadence.
 export function settleMotion(from: number, to: number, velocity: number) {
   const distance = to - from;
-  const duration = Math.min(380, 200 + Math.abs(distance) * 0.42);
+  const duration = Math.min(280, 145 + Math.abs(distance) * 0.32);
   const rate = 8 / duration;
   const speed = distance ? Math.max(0, Math.min(velocity / distance, rate)) : 0;
   const remaining = (t: number) => (1 + (rate - speed) * t) * Math.exp(-rate * t);

@@ -60,6 +60,30 @@ three bouts and one cancellation, the incoming Cancelled heading also
 kept its DOM node and vertical position through both event changes.
 Check node identity as well as visibility to catch a remount at release.
 
+### Consecutive swipes
+
+At 390 × 844, repeat three 158 px rightward flicks with six touch moves
+each. Wait 80, 180 or 340 ms from release to the next touch, starting
+from home and then from the first matchup on the card for each interval.
+Count history pushes and sample the first animation frame that observes
+each push. This measures the start of navigation. Data loading and the
+rest of the animation can take longer.
+
+On the production client at `e83cb0f`, only 13 of 18 flicks navigated.
+At 80 ms spacing, three of six touches landed outside the moving track.
+The first frame showing the new URL came 315–318 ms after release.
+Listening on the fixed viewport and navigating on release accepted all
+18 flicks, with the URL change visible after 14–16 ms. The longest frame
+interval rounded to 17 ms across these six runs.
+
+The development preview also accepted all 18 gestures. Reusing row
+contents and skipping the hidden wide layout on phones reduced the
+longest observed frame interval from 100 to 67 ms. Event cards still
+showed occasional long frames in development. In a separate check,
+swiping from 981 px down the card previously reset it to the top while
+it was still visible. Keeping both panes in DOM order and all rows
+mounted preserved the outgoing scroll offset until it left the screen.
+
 ## Tail latency and source lag (2026-12-13)
 
 In seven days, 21 public requests took at least 300 ms. Nine were stats
