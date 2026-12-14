@@ -185,13 +185,18 @@ export default function SwipePager({ id, prev, next, children, renderPreview }: 
   return (
     <div className="-mx-2 h-full min-w-0 flex-1 overflow-clip px-2 sm:-mx-3 sm:px-3">
       <div ref={track} className="relative h-full">
-        <div key={slot.key} className="h-full">{children}</div>
-        {neighbours.map(page => page.id === (page.side > 0 ? next : prev)?.id && (
-          <div key={slot.key + page.side} inert className="absolute inset-0"
-            style={{ transform: `translateX(calc(${100 * page.side}% + ${GAP * page.side}px))` }}>
-            {renderPreview(page.id)}
-          </div>
-        ))}
+        {/* Keep every pane in the same keyed list. A separate array for
+            previews would remount the incoming pane on the final frame. */}
+        {[{ id, side: 0 }, ...neighbours].map(page => {
+          if (!page.side) return <div key={slot.key} className="h-full">{children}</div>;
+          if (page.id !== (page.side > 0 ? next : prev)?.id) return null;
+          return (
+            <div key={slot.key + page.side} inert className="absolute inset-0"
+              style={{ transform: `translateX(calc(${100 * page.side}% + ${GAP * page.side}px))` }}>
+              {renderPreview(page.id)}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

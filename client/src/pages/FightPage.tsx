@@ -832,8 +832,23 @@ export default function FightView({ fightId, eventIdHint: eventId }: { fightId: 
     next: next ? () => next.go(false) : null,
   } : null);
 
+  const navigation = (id: string, dock = false) => {
+    if (!eventId) return null;
+    const at = cardFights.findIndex(entry => entry.id === id);
+    const search = cardFightSearch(location.search);
+    return (
+      <CardNavigation label="Card navigation" dock={dock}
+        previous={<FightStepLink fight={at >= 0 ? cardFights[at + 1] ?? null : null} direction="prev" eventId={eventId} returnDepth={eventReturnDepth} search={search} className={NAV_STEP} />}
+        center={<button type="button" onClick={closeFight} aria-keyshortcuts="Escape"
+          className={`${NAV_STEP} text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950`}>
+          <List className="h-3.5 w-3.5" aria-hidden="true" />Card
+        </button>}
+        next={<FightStepLink fight={at > 0 ? cardFights[at - 1] : null} direction="next" eventId={eventId} returnDepth={eventReturnDepth} search={search} className={NAV_STEP} />}
+      />
+    );
+  };
   const pane = (id: string, preview = false) => (
-    <FightPane fightId={id} cardEvent={cardEvent} eventReturnDepth={eventReturnDepth} closeFight={closeFight}
+    <FightPane fightId={id} navigation={navigation(id)} eventReturnDepth={eventReturnDepth} closeFight={closeFight}
       preview={preview} reselect={preview ? null : reselect} />
   );
   return (
@@ -843,13 +858,14 @@ export default function FightView({ fightId, eventIdHint: eventId }: { fightId: 
       <SwipePager id={fightId} prev={prev} next={next} renderPreview={id => pane(id, true)}>
         {pane(fightId)}
       </SwipePager>
+      {navigation(fightId, true)}
     </div>
   );
 }
 
-function FightPane({ fightId, cardEvent, eventReturnDepth, closeFight, preview, reselect }: {
+function FightPane({ fightId, navigation, eventReturnDepth, closeFight, preview, reselect }: {
   fightId: string;
-  cardEvent: EventDetail | null;
+  navigation: React.ReactNode;
   eventReturnDepth: number | null;
   closeFight: () => void;
   preview: boolean;
@@ -958,14 +974,6 @@ function FightPane({ fightId, cardEvent, eventReturnDepth, closeFight, preview, 
   const referee = fight.detail?.methodInfo?.["Referee"];
   const labelled = Boolean(fight.weight_class || fight.scheduled_rounds || beltOf(fight));
   const changingMatchup = !ready && fight.id !== fightId;
-  const orderedFights = cardEvent?.id === fight.event.id ? cardEvent.fights : [];
-  const fightIndex = orderedFights.findIndex((entry) => entry.id === fightId);
-  // Card rows run main event first. Next moves up that list toward the main
-  // event; Prev moves down toward the opening bout.
-  const previous = fightIndex >= 0 ? orderedFights[fightIndex + 1] ?? null : null;
-  const next = fightIndex > 0 ? orderedFights[fightIndex - 1] : null;
-  const navSearch = cardFightSearch(location.search);
-
   // Only tabs with something in them; a finished or live bout opens on what
   // happened, an upcoming one on the matchup. The choice lives in the URL.
   const requestedTab = new URLSearchParams(location.search).get("tab");
@@ -994,15 +1002,6 @@ function FightPane({ fightId, cardEvent, eventReturnDepth, closeFight, preview, 
   const market = !preview && !fight.potential && fight.event.date >= MARKET_FEED_START
     ? <PolymarketPanel key={`market-${fight.id}`} fightId={fight.id} compact past={!live} /> : null;
 
-  const cardSteps = {
-    previous: <FightStepLink fight={previous} direction="prev" eventId={fight.event.id} returnDepth={eventReturnDepth} search={navSearch} className={NAV_STEP} />,
-    // Card closes the matchup; a phone has no other ✕.
-    center: <button type="button" onClick={closeFight} aria-keyshortcuts="Escape"
-      className={`${NAV_STEP} text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950`}>
-      <List className="h-3.5 w-3.5" aria-hidden="true" />Card
-    </button>,
-    next: <FightStepLink fight={next} direction="next" eventId={fight.event.id} returnDepth={eventReturnDepth} search={navSearch} className={NAV_STEP} />,
-  };
   return (
       <div className="relative h-full min-h-0 min-w-0 flex-1">
         {changingMatchup ? (
@@ -1014,9 +1013,7 @@ function FightPane({ fightId, cardEvent, eventReturnDepth, closeFight, preview, 
         ) : null}
         <div ref={detailScroll} inert={changingMatchup} className="page-scroll [touch-action:pan-y_pinch-zoom] h-full overflow-y-auto pr-2 [scrollbar-gutter:stable]" aria-busy={changingMatchup}>
           <div className="@container flex min-h-full w-full flex-col gap-2 pb-[calc(env(safe-area-inset-bottom)+3.25rem)] sm:gap-3 sm:pb-8">
-            {/* The steps along the card head it; a phone keeps them at the bottom. */}
-            <CardNavigation preview={preview} label="Card navigation"
-              previous={cardSteps.previous} center={cardSteps.center} next={cardSteps.next} />
+            {navigation}
             <div className="flex shrink-0 flex-col gap-2 sm:gap-3">
             <section className={`overflow-hidden ${shell}`}>
               <CardEventTitle

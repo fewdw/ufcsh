@@ -50,6 +50,16 @@ The longest interval across the 668 moving frames in that run was 17 ms
 (rounded). These are browser samples on a warm local connection. They
 do not measure physical display latency or cold network loads.
 
+A follow-up check at 390 × 844 tracked the phone pill through the route
+change, including 620 ms after touch release. On the development preview
+at `866fe57`, the pill disappeared for 9 frames on each event swipe and
+11 and 15 frames on the two matchup swipes. Moving the pill outside the
+sliding panes kept the same element visible at the same height in all
+194 sampled frames across the four swipes. With a browser fixture of
+three bouts and one cancellation, the incoming Cancelled heading also
+kept its DOM node and vertical position through both event changes.
+Check node identity as well as visibility to catch a remount at release.
+
 ## Tail latency and source lag (2026-12-13)
 
 In seven days, 21 public requests took at least 300 ms. Nine were stats
