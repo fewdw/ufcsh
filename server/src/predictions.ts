@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { VerdictPickSplit as MethodSplit } from "./scrape/verdict-picks.ts";
 import { fightIsComplete, fightIsUnderway } from "./live-state.ts";
 import { byBoutPlace, cardOrder, estimatedStart, scheduledBout } from "./card-schedule.ts";
 import { ScoringError, type ScoringStore } from "./scoring.ts";
@@ -21,7 +22,6 @@ export type PredictionFight = {
   /** Verdict MMA's fans' picks (verdict-picks.ts), in our corner order. */
   verdict_picks_json?: string | null;
 };
-type MethodSplit = Record<PredictionMethod, number>;
 /** Picks made on Verdict MMA, as the community charts count them, in this
  * bout's corner order. `least` is the fewest picks Verdict's numbers allow and
  * `exact` says `total` is the only one they allow. */
@@ -46,7 +46,18 @@ export function externalPicks(json: string | null | undefined, bout?: { f1_id: s
   if (METHODS.reduce((n, method) => n + value.f1[method] + value.f2[method], 0) !== value.total) return null;
   const same = value.f1Id === bout.f1_id && value.f2Id === bout.f2_id;
   if (!same && !(value.f1Id === bout.f2_id && value.f2Id === bout.f1_id)) return null;
-  const split = (side: any): MethodSplit => ({ ko: side.ko, submission: side.submission, decision: side.decision });
+  const split = (side: any): MethodSplit => {
+    const result: MethodSplit = { ko: side.ko, submission: side.submission, decision: side.decision };
+    // Older polls have no top ballot. An unusable one never invalidates the method totals.
+    const top = side.top;
+    if (top && !(value.f1.top && value.f2.top) && METHODS.includes(top.method) && [3, 5].includes(top.rounds)
+      && whole(top.count) && top.count > 0 && top.count <= side[top.method]
+      && [value.f1, value.f2].every(s => Math.max(s.ko, s.submission) <= top.count * top.rounds)
+      && (top.method === "decision" ? top.round === null : whole(top.round) && top.round >= 1 && top.round <= top.rounds)) {
+      result.top = { method: top.method, round: top.round, count: top.count, rounds: top.rounds };
+    }
+    return result;
+  };
   return { source: String(value.source ?? "Verdict MMA"), sourceUrl: value.sourceUrl, total: value.total, least: value.least,
     // Picks lock when the card starts, so a bout under way or over is final
     // even if its last read came before Verdict said so.
@@ -271,8 +282,7 @@ export class PredictionStore {
       for (const row of rows) counts.set(key(row), (counts.get(key(row)) ?? 0) + row.n);
       return counts;
     };
-    // Picks made on Verdict MMA join ours for who and how. They say nothing
-    // about which round, so the round counts stay ours alone.
+    // Keep recorded round counts local. Predict estimates Verdict timing separately.
     const external = externalPicks(bout?.verdict_picks_json, bout, !!bout && (fightIsComplete(bout) || fightIsUnderway(bout)));
     const local = rows.reduce((sum, row) => sum + row.n, 0);
     const total = local + (external?.total ?? 0);

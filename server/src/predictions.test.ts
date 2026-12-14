@@ -269,7 +269,7 @@ test("with no live results, a bout closes at its estimated start, so a past card
   assert.equal(predictionWindow({ fight: unsplit[4], bouts: unsplit }, eventStart + 2 * 3_600_000).open, false);
 });
 
-test("Verdict MMA's picks join ours for who and how, never for which round", t => {
+test("Verdict picks retain their top ballot separately from local round counts", t => {
   const { bouts, store } = fixture(t);
   const bout = bouts[0];
   store.save(bout.id, "local-fan", pick(bout));
@@ -291,9 +291,15 @@ test("Verdict MMA's picks join ours for who and how, never for which round", t =
   bout.verdict_picks_json = JSON.stringify({ ...verdict, total: 99 });
   assert.equal(store.summary(bout.id).total, 1);
   assert.equal(store.summary(bout.id).distribution.external, null);
-  // Stored with the corners the other way round, it is turned to this bout's.
-  bout.verdict_picks_json = JSON.stringify({ ...verdict, f1Id: bout.f2_id, f2Id: bout.f1_id, f1: verdict.f2, f2: verdict.f1 });
+  // The top ballot follows its fighter when the corners swap.
+  const top = { method: "decision", count: 45, round: null, rounds: 3 };
+  bout.verdict_picks_json = JSON.stringify({ ...verdict, f1Id: bout.f2_id, f2Id: bout.f1_id, f1: verdict.f2, f2: { ...verdict.f1, top } });
+  assert.deepEqual(store.summary(bout.id).distribution.external?.f1.top, top);
   assert.deepEqual(store.summary(bout.id).distribution.fighters.map(side => side.count), [61, 40]);
+  for (const invalid of [{ ...top, count: 46 }, { ...top, method: "ko", count: 3, round: 4 }]) {
+    bout.verdict_picks_json = JSON.stringify({ ...verdict, f1: { ...verdict.f1, top: invalid } });
+    assert.deepEqual(store.summary(bout.id).distribution.external?.f1, verdict.f1);
+  }
   // A split an older reader stored, or one whose prices fit no total, is not shown.
   for (const stale of [{ format: VERDICT_PICKS_FORMAT - 1 }, { fits: false }]) {
     bout.verdict_picks_json = JSON.stringify({ ...verdict, ...stale });

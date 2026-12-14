@@ -4,7 +4,8 @@ import { apiCache, useApi, type Matchup } from "../api";
 import { accountsEnabled, useAccount, useAuth } from "../auth";
 import { recallMine, rememberMine, useSessionUser } from "../profile";
 import { lastName } from "../format";
-import { METHOD_LABEL, predictionLabel, predictionPoints, predictionRoundShares, sharePct } from "../predictions";
+import { METHOD_LABEL, predictionLabel, predictionPoints, sharePct } from "../predictions";
+import { predictionRoundShares } from "../predictionRounds";
 import type { ExternalPicks, MyPrediction, PredictionDistribution, PredictionMethod, PredictionSummary } from "../predictions";
 import { PANEL_SHELL, PanelHeading } from "./FightStats";
 import { BUTTON_PRIMARY_LARGE } from "../ui";
@@ -25,7 +26,7 @@ export default function FightPredictions({ fight }: { fight: Matchup }) {
     {error ? <>{error} <button className="underline" onClick={retry}>Retry</button></> : "Loading predictions…"}
   </section>;
   return <>
-    {data.total ? <CommunityPicks distribution={data.distribution} /> : null}
+    {data.total ? <CommunityPicks distribution={data.distribution} fight={fight} /> : null}
     {accountsEnabled ? <PredictionGate key={fight.id} fight={fight} status={data} onSaved={saved} />
       : <section className={`${PANEL_SHELL} p-5 text-sm text-zinc-500`}>Sign-in must be configured to save predictions.</section>}
   </>;
@@ -112,7 +113,7 @@ function RoundBars({ rounds, total }: { rounds: { key: string; label: string; sh
 }
 
 /** One chart each for who, how and when, including Verdict MMA's picks. */
-function CommunityPicks({ distribution }: { distribution: PredictionDistribution }) {
+function CommunityPicks({ distribution, fight }: { distribution: PredictionDistribution; fight: Matchup }) {
   const total = distribution.total;
   const external = distribution.external ?? null;
   const fighters: Share[] = distribution.fighters.map((entry, index) => ({
@@ -129,7 +130,9 @@ function CommunityPicks({ distribution }: { distribution: PredictionDistribution
     color: SHADES[method ?? "none"][index], counterClockwise: index === 0,
   })));
   const methods = distribution.methods;
-  const rounds = predictionRoundShares(distribution);
+  // The matchup and picks refresh independently after opponent changes.
+  const samePair = distribution.fighters.every(side => side.fighterId === fight.f1.id || side.fighterId === fight.f2.id);
+  const { rounds, basis } = predictionRoundShares(distribution, samePair ? fight.odds?.props?.additional : undefined);
   const byFighter = distribution.fighters.every(side => side.methods);
   const local = distribution.local ?? total - (external?.total ?? 0);
 
@@ -159,6 +162,9 @@ function CommunityPicks({ distribution }: { distribution: PredictionDistribution
           <div className="mt-1 flex justify-center gap-1.5 text-[10px] leading-none text-zinc-500" aria-hidden="true">
             {rounds.map(entry => <span key={entry.key} className="w-5 text-center">{entry.short}</span>)}
           </div>
+          {basis && <p className="mt-2 max-w-48 text-balance text-center text-[11px] leading-4 text-zinc-500">
+            Verdict rounds estimated from {basis}.
+          </p>}
         </div>
       </div>
     </section>
