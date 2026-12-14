@@ -16,6 +16,7 @@ import { fighterRecords, fighterStats } from "./records.ts";
 
 const index = fightIndex();
 const stats = (query: string) => getStats(new URLSearchParams(query)) as {
+  selectedFighters: { id: string; name: string }[];
   leaderboards: {
     key: string; title: string; description: string; format: string;
     rows: {
@@ -352,6 +353,9 @@ test("comparing named fighters returns exactly those fighters", () => {
   const jones = "07f72a2a7591b409";
   const silva = index.fights.flatMap((fight) => fight.sides).find((side) => side.name === "Anderson Silva")?.id;
   assert.ok(silva);
+  const filtered = stats(`fighterIds=${jones},${silva}&statsUntil=1994`);
+  assert.deepEqual(filtered.selectedFighters.map(fighter => fighter.id), [jones, silva]);
+  assert.equal(filtered.selectedFighters[1].name, "Anderson Silva");
   for (const entry of stats(`fighterIds=${jones},${silva}&minimumFights=1`).leaderboards) {
     for (const row of entry.rows) {
       // The Fights card lists bouts: each must be one of theirs.
