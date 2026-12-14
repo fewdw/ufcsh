@@ -4,12 +4,12 @@ import { apiCache, useApi, type Matchup } from "../api";
 import { accountsEnabled, useAccount, useAuth } from "../auth";
 import { recallMine, rememberMine, useSessionUser } from "../profile";
 import { lastName } from "../format";
-import { METHOD_LABEL, predictionLabel, predictionPoints, predictionRoundShares, sharePct } from "../predictions";
+import { METHOD_LABEL, predictionLabel, predictionPoints, pickShares } from "../predictions";
+import { predictionRoundShares } from "../predictionRounds";
 import type { ExternalPicks, MyPrediction, PredictionDistribution, PredictionMethod, PredictionSummary } from "../predictions";
 import { PANEL_SHELL, PanelHeading } from "./FightStats";
 import { BUTTON_PRIMARY_LARGE } from "../ui";
 
-const METHOD_SHORT: Record<PredictionMethod, string> = { ko: "KO", submission: "Sub", decision: "Dec" };
 /** A method or round choice: a full-width cell in an even grid. */
 const option = "rounded-xl border px-2 py-2 text-center text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 disabled:cursor-not-allowed disabled:opacity-40 sm:text-[13px]";
 const optionIdle = "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50";
@@ -25,13 +25,13 @@ export default function FightPredictions({ fight }: { fight: Matchup }) {
     {error ? <>{error} <button className="underline" onClick={retry}>Retry</button></> : "Loading predictions…"}
   </section>;
   return <>
-    {data.total ? <CommunityPicks distribution={data.distribution} /> : null}
+    {data.total ? <CommunityPicks distribution={data.distribution} fight={fight} /> : null}
     {accountsEnabled ? <PredictionGate key={fight.id} fight={fight} status={data} onSaved={saved} />
       : <section className={`${PANEL_SHELL} p-5 text-sm text-zinc-500`}>Sign-in must be configured to save predictions.</section>}
   </>;
 }
 
-type Share = { key: string; label: string; short?: string; count: number; color: string; counterClockwise?: boolean };
+type Share = { key: string; label: string; count: number; percent: string; color: string; counterClockwise?: boolean };
 
 /** Each corner's colour, darkest for a knockout down to lightest for no
  *  method named: the method pie reads by fighter and by how at once. */
@@ -40,8 +40,6 @@ const SHADES: Record<string, [string, string]> = {
   decision: ["#93c5fd", "#fca5a5"], none: ["#dbeafe", "#fee2e2"],
 };
 const picksWord = (count: number) => `${count.toLocaleString()} ${count === 1 ? "pick" : "picks"}`;
-const shareLabel = (count: number, total: number) =>
-  count > 0 && total > 0 && count / total < 0.01 ? "<1%" : `${sharePct(count, total)}%`;
 /**
  * How many picks, never claiming more than is known. Verdict publishes each
  * option's share, not its count: when its numbers allow only one total that
@@ -68,7 +66,7 @@ function Pie({ entries, total, size = 76 }: { entries: Share[]; total: number; s
   let counter = TOP;
   const point = (at: number) => `${(c + r * Math.cos(at)).toFixed(2)} ${(c + r * Math.sin(at)).toFixed(2)}`;
   return <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="shrink-0" role="img"
-    aria-label={shown.map(entry => `${entry.label} ${shareLabel(entry.count, total)}`).join(", ")}>
+    aria-label={shown.map(entry => `${entry.label} ${entry.percent}`).join(", ")}>
     {shown.length === 1
       ? <circle cx={c} cy={c} r={r} fill={shown[0].color}><title>{`${shown[0].label}: ${picksWord(shown[0].count)} (100%)`}</title></circle>
       : shown.map(entry => {
@@ -78,87 +76,107 @@ function Pie({ entries, total, size = 76 }: { entries: Share[]; total: number; s
         const large = sweep > Math.PI ? 1 : 0;
         return <path key={entry.key} d={`M ${c} ${c} L ${point(from)} A ${r} ${r} 0 ${large} 1 ${point(from + sweep)} Z`}
           fill={entry.color} strokeWidth={1.5} strokeLinejoin="round" className="stroke-white dark:stroke-[#18181b]">
-          <title>{`${entry.label}: ${picksWord(entry.count)} (${shareLabel(entry.count, total)})`}</title>
+          <title>{`${entry.label}: ${picksWord(entry.count)} (${entry.percent})`}</title>
         </path>;
       })}
   </svg>;
 }
 
-/** A small key under a chart: swatches, a short name, the share. */
-function Key({ rows }: { rows: { key: string; swatches: string[]; label: string; value: string; ink?: string; muted?: boolean }[] }) {
-  return <ul className="mt-2 w-full max-w-44 space-y-0.5 text-[11px] leading-4" aria-hidden="true">
-    {rows.map(row => <li key={row.key} className={`flex min-w-0 items-center gap-1 ${row.muted ? "text-zinc-400" : "text-zinc-600"}`}>
-      <span className="flex shrink-0 -space-x-0.5">{row.swatches.map(color => <span key={color} className="h-2 w-2 rounded-full ring-1 ring-white dark:ring-[#18181b]" style={{ backgroundColor: color }} />)}</span>
-      <span className="min-w-0 truncate">{row.label}</span>
-      <span className={`ml-auto shrink-0 font-semibold tabular-nums ${row.ink ?? "text-zinc-900"}`}>{row.value}</span>
-    </li>)}
-  </ul>;
-}
+const chartTitle = "text-[10px] font-semibold uppercase tracking-wide text-zinc-500";
+type BreakdownRow = { key: string; label: string; count: number; sides?: number[]; colors?: string[] };
 
-/** Rounds are ordered, so they stand side by side: a pair of bars for each,
- *  blue's and red's, with each category's share of all picks. */
-function RoundBars({ rounds, total }: { rounds: { key: string; label: string; short: string; count: number; sides: number[] }[]; total: number }) {
-  const most = Math.max(1, ...rounds.flatMap(round => round.sides));
-  return <div className="flex h-[76px] items-end justify-center gap-1.5" role="img"
-    aria-label={rounds.map(round => `${round.label} ${shareLabel(round.count, total)}`).join(", ")}>
-    {rounds.map(round => <div key={round.key} className="flex h-full w-5 flex-col items-center justify-end gap-0.5" title={`${round.label}: ${picksWord(round.count)}`}>
-      {round.count ? <span className="whitespace-nowrap text-[9px] font-semibold leading-none tabular-nums text-zinc-700">{shareLabel(round.count, total)}</span> : null}
-      <div className="flex h-full items-end gap-px">
-        {round.sides.map((count, index) => <span key={index} className="block w-[7px] rounded-t-[2px]"
-          style={{ height: `${count ? Math.max(6, (count / most) * 100) : 3}%`, backgroundColor: count ? (index === 0 ? "var(--color-f1)" : "var(--color-f2)") : "var(--color-plot-axis)" }} />)}
-      </div>
-    </div>)}
-  </div>;
+/** The same denominator on both sides lets the fighter columns add up to All. */
+function Breakdown({ fighters, rows, total, bars = false }: {
+  fighters: Share[]; rows: BreakdownRow[]; total: number; bars?: boolean;
+}) {
+  const max = Math.max(1, ...rows.map(row => row.count));
+  return <table aria-label={bars ? "Finish rounds and decisions" : "Winner and method"} className="w-full table-fixed text-right text-xs leading-5 tabular-nums">
+    <thead className="text-[10px] text-zinc-500 @[20rem]:text-[11px]">
+      <tr>
+        <th scope="col" className="w-[33%] text-left @[20rem]:w-[36%] font-medium">Of all picks</th>
+        {fighters.map((fighter, i) => <th key={fighter.key} scope="col" title={fighter.label}
+          className={`truncate pl-1 font-semibold ${i === 0 ? "text-f1-ink" : "text-f2-ink"}`}>
+          {lastName(fighter.label)}
+        </th>)}
+        <th scope="col" className="w-[17%] font-semibold">All</th>
+      </tr>
+    </thead>
+    <tbody>
+      {rows.map(row => {
+        const shares = row.sides && pickShares(row.sides, total);
+        return <tr key={row.key} className={row.key === "winner" || (bars && row.key === "decision") ? "border-y border-zinc-100" : ""}>
+          <th scope="row" className={`text-left font-medium text-zinc-600 ${bars && rows.length <= 5 ? "py-0.5 @[40rem]:py-1.5" : "py-0.5"}`}>
+            <div className="flex items-center gap-2">
+              <span className={bars ? "min-w-7" : ""}>{row.label}</span>
+              {bars && row.sides && <span aria-hidden="true" className="flex h-2 flex-1 overflow-hidden rounded-sm bg-zinc-100">
+                {row.sides.map((n, i) => <span key={i} style={{ width: `${100 * n / max}%`, backgroundColor: fighters[i].color }} />)}
+              </span>}
+            </div>
+          </th>
+          {fighters.map((fighter, i) => <td key={fighter.key} className={`font-medium ${i === 0 ? "text-f1-ink" : "text-f2-ink"}`}>
+            {row.colors && <span aria-hidden="true" className="mr-1 inline-block size-2 rounded-full" style={{ backgroundColor: row.colors[i] }} />}
+            {shares?.[i] ?? "—"}
+          </td>)}
+          <td className="font-semibold text-zinc-900">{pickShares([row.count], total)[0]}</td>
+        </tr>;
+      })}
+    </tbody>
+  </table>;
 }
 
 /** One chart each for who, how and when, including Verdict MMA's picks. */
-function CommunityPicks({ distribution }: { distribution: PredictionDistribution }) {
+function CommunityPicks({ distribution, fight }: { distribution: PredictionDistribution; fight: Matchup }) {
   const total = distribution.total;
   const external = distribution.external ?? null;
+  const winnerShares = pickShares(distribution.fighters.map(f => f.count), total);
   const fighters: Share[] = distribution.fighters.map((entry, index) => ({
-    key: entry.fighterId || `f${index}`, label: entry.name, count: entry.count,
+    key: entry.fighterId || `f${index}`, label: entry.name, count: entry.count, percent: winnerShares[index],
     color: index === 0 ? "var(--color-f1)" : "var(--color-f2)", counterClockwise: index === 0,
   }));
-  const order = ["ko", "submission", "decision", null] as const;
-  const methodName = (method: PredictionMethod | null) => method ? METHOD_LABEL[method] : "No method";
-  // Each corner's calls from twelve o'clock, knockout nearest the top: the
-  // same halves as the winner pie.
-  const calls: Share[] = distribution.fighters.flatMap((side, index) => order.map(method => ({
-    key: `${index}-${method ?? "none"}`, label: `${side.name} · ${methodName(method)}`,
-    count: side.methods?.find(entry => entry.method === method)?.count ?? 0,
-    color: SHADES[method ?? "none"][index], counterClockwise: index === 0,
-  })));
-  const methods = distribution.methods;
-  const rounds = predictionRoundShares(distribution);
+  // The matchup and picks refresh independently after opponent changes.
+  const samePair = distribution.fighters.every(side => side.fighterId === fight.f1.id || side.fighterId === fight.f2.id);
+  const { rounds, basis } = predictionRoundShares(distribution, samePair ? fight.odds?.props?.additional : undefined);
   const byFighter = distribution.fighters.every(side => side.methods);
   const local = distribution.local ?? total - (external?.total ?? 0);
 
+  const methods = distribution.methods.filter(entry => entry.method || entry.count).map(({ method, count }) => {
+    const sides = byFighter ? distribution.fighters.map(side => side.methods!.find(m => m.method === method)?.count ?? 0) : undefined;
+    return { key: method ?? "none", label: method ? METHOD_LABEL[method] : "Unspecified", count, sides,
+      colors: byFighter ? SHADES[method ?? "none"] : undefined };
+  });
+  // Mirror the winner pie, with knockouts nearest twelve o'clock.
+  const calls: Share[] = methods.flatMap(row => {
+    const counts = row.sides ?? [row.count];
+    const shares = pickShares(counts, total);
+    return counts.map((count, i) => ({
+      key: `${i}-${row.key}`, label: row.sides ? `${fighters[i].label} · ${row.label}` : row.label,
+      count, percent: shares[i], color: SHADES[row.key][i], counterClockwise: byFighter && i === 0,
+    }));
+  });
+  const winner = { key: "winner", label: "Win", count: total, sides: fighters.map(f => f.count), colors: fighters.map(f => f.color) };
+
   return (
-    <section className={PANEL_SHELL} aria-label="Community picks">
+    <section className={`${PANEL_SHELL} @container`} aria-label="Community picks">
       <PanelHeading title="Community picks" divider={false} aside={<span className="text-xs tabular-nums text-zinc-500">{countLabel(local, external)}</span>} />
-      <div className="grid grid-cols-2 gap-x-3 gap-y-5 px-4 pb-4 sm:grid-cols-3 sm:gap-6 sm:px-5">
-        <div className="flex min-w-0 flex-col items-center">
-          <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">Picks</h3>
-          <Pie entries={fighters} total={total} />
-          <Key rows={fighters.map((entry, index) => ({
-            key: entry.key, swatches: [entry.color], label: lastName(entry.label),
-            value: shareLabel(entry.count, total), ink: index === 0 ? "text-f1-ink" : "text-f2-ink", muted: !entry.count,
-          }))} />
-        </div>
-        <div className="flex min-w-0 flex-col items-center">
-          <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">Method</h3>
-          <Pie entries={byFighter ? calls : methods.map(entry => ({ key: entry.method ?? "none", label: methodName(entry.method), count: entry.count, color: SHADES[entry.method ?? "none"][0] }))} total={total} />
-          <Key rows={methods.filter(entry => entry.method || entry.count).map(entry => ({
-            key: entry.method ?? "none", swatches: byFighter ? SHADES[entry.method ?? "none"] : [SHADES[entry.method ?? "none"][0]],
-            label: entry.method ? METHOD_SHORT[entry.method] : "Any", value: shareLabel(entry.count, total), muted: !entry.count,
-          }))} />
-        </div>
-        <div className="col-span-2 flex min-w-0 flex-col items-center sm:col-span-1">
-          <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">Round %</h3>
-          <RoundBars rounds={rounds} total={total} />
-          <div className="mt-1 flex justify-center gap-1.5 text-[10px] leading-none text-zinc-500" aria-hidden="true">
-            {rounds.map(entry => <span key={entry.key} className="w-5 text-center">{entry.short}</span>)}
+      <div className="grid gap-4 px-4 pb-4 @[40rem]:grid-cols-2 @[40rem]:gap-0 @[40rem]:px-5">
+        <div className="flex min-w-0 flex-col justify-center @[40rem]:pr-5">
+          <div className="mb-2 grid grid-cols-2">
+            <div className="flex flex-col items-center gap-2">
+              <h3 className={chartTitle}>Picks</h3>
+              <Pie entries={fighters} total={total} />
+            </div>
+            <div className="flex flex-col items-center gap-2">
+              <h3 className={chartTitle}>Method</h3>
+              <Pie entries={calls} total={total} />
+            </div>
           </div>
+          <Breakdown fighters={fighters} rows={[winner, ...methods]} total={total} />
+        </div>
+        <div className="flex min-w-0 flex-col justify-center border-t border-zinc-100 pt-3 @[40rem]:border-t-0 @[40rem]:border-l @[40rem]:pt-0 @[40rem]:pl-5">
+          <h3 className={`mb-2 text-center ${chartTitle}`}>{basis ? "Round estimates" : "Round"}</h3>
+          <Breakdown fighters={fighters} total={total} bars rows={rounds.map(round => ({
+            ...round, label: round.key === "decision" ? "Dec" : round.key === "unspecified" ? "No round" : `R${round.short}`,
+          }))} />
         </div>
       </div>
     </section>

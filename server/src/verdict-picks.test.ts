@@ -56,7 +56,7 @@ test("Verdict picks land on the matching bout in our corner order and a pickless
     assert.deepEqual(rest, {
       format: VERDICT_PICKS_FORMAT, source: "Verdict MMA", sourceUrl: "https://verdictmma.com/event/999999/fight/2", final: true, f1Id: local.f1_id, f2Id: local.f2_id,
       total: 80, least: 80, exact: true, fits: true,
-      f1: { ko: 3, submission: 18, decision: 45 }, f2: { ko: 4, submission: 3, decision: 7 },
+      f1: { ko: 3, submission: 18, decision: 45, top: { method: "decision", round: null, count: 45, rounds: 3 } }, f2: { ko: 4, submission: 3, decision: 7 },
     });
     assert.equal((db.prepare("SELECT final FROM verdict_pick_cards WHERE verdict_id = 999999").get() as { final: number }).final, 1);
     assert.equal((await importVerdictPickCard(999998)).stored, 0);
@@ -181,6 +181,7 @@ test("of two Verdict cards listing our bout, the larger poll is kept whichever i
     db.prepare("UPDATE fights SET verdict_picks_json = NULL WHERE id = ?").run(local.id);
     await importVerdictPickCard(999990);
     assert.equal(stored(local.id).least, 44);
+    assert.deepEqual(stored(local.id).f1.top, { method: "ko", round: 2, count: 14, rounds: 3 });
     await importVerdictPickCard(999991);
     assert.equal(stored(local.id).total, 80);
     await importVerdictPickCard(999990);

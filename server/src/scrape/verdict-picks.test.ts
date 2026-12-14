@@ -20,18 +20,18 @@ const bout = (top: [fighterId: number, terms: number, round: number, count: numb
 test("a small card's prices give its exact pick counts", () => {
   // RIZIN, Oshima vs Kuziutina: 80 picks, 45 of them Kuziutina by decision.
   assert.deepEqual(verdictPickCounts(bout([2, 0, -1, 45], [5.71, 20, 26.67, 11.43], [1.21, 26.67, 4.44, 1.78])), {
-    total: 80, least: 80, exact: true, fits: true, f1: { ko: 4, submission: 3, decision: 7 }, f2: { ko: 3, submission: 18, decision: 45 },
+    total: 80, least: 80, exact: true, fits: true, f1: { ko: 4, submission: 3, decision: 7 }, f2: { ko: 3, submission: 18, decision: 45, top: { method: "decision", round: null, count: 45, rounds: 3 } },
   });
   // A submission in round 2 on top: 30 of the 60 submission picks.
   assert.deepEqual(verdictPickCounts(bout([1, 1, 2, 30], [1.23, 19.33, 1.93, 4.14], [5.27, 38.67, 29, 7.73])), {
-    total: 116, least: 116, exact: true, fits: true, f1: { ko: 6, submission: 60, decision: 28 }, f2: { ko: 3, submission: 4, decision: 15 },
+    total: 116, least: 116, exact: true, fits: true, f1: { ko: 6, submission: 60, decision: 28, top: { method: "submission", round: 2, count: 30, rounds: 3 } }, f2: { ko: 3, submission: 4, decision: 15 },
   });
 });
 
 test("an option priced 4.2 that nobody picked counts as none", () => {
   const picks = verdictPickCounts(bout([2, 2, 2, 14], [2.44, 2.44, 4.2, 4.2], [1.69, 1.69, 4.2, 4.2], 5));
   assert.deepEqual([picks?.least, picks?.exact], [44, false]);
-  assert.deepEqual([picks?.f1, picks?.f2], [{ ko: 18, submission: 0, decision: 0 }, { ko: 26, submission: 0, decision: 0 }]);
+  assert.deepEqual([picks?.f1, picks?.f2], [{ ko: 18, submission: 0, decision: 0 }, { ko: 26, submission: 0, decision: 0, top: { method: "ko", round: 2, count: 14, rounds: 5 } }]);
 });
 
 test("a big card's total comes from its top decision; its split from the prices", () => {
