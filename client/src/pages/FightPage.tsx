@@ -743,6 +743,19 @@ const MARKET_FEED_START = "2026-10-28";
  *  between tabs the way a native tab control does. */
 function MatchupTabs({ tabs, current, live, onSelect, preview }: { preview: boolean; tabs: MatchupTab[]; current: MatchupTab; live: boolean; onSelect: (tab: MatchupTab) => void }) {
   const refs = useRef(new Map<MatchupTab, HTMLButtonElement>());
+  const tabList = useRef<HTMLDivElement>(null);
+  const tabKeys = tabs.join(",");
+  useEffect(() => {
+    const list = tabList.current!;
+    // An overflow container can take horizontal gestures even when all
+    // tabs fit. Only reserve them for the strip when it can actually scroll.
+    const observer = new ResizeObserver(() => {
+      list.style.touchAction = list.scrollWidth > list.clientWidth ? "auto" : "pan-y pinch-zoom";
+    });
+    observer.observe(list);
+    for (const tab of list.children) observer.observe(tab);
+    return () => observer.disconnect();
+  }, [tabKeys]);
   const move = (event: React.KeyboardEvent, index: number) => {
     const next = event.key === "ArrowRight" ? index + 1 : event.key === "ArrowLeft" ? index - 1
       : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : null;
@@ -753,7 +766,7 @@ function MatchupTabs({ tabs, current, live, onSelect, preview }: { preview: bool
     refs.current.get(tab)?.focus();
   };
   return (
-    <div role="tablist" aria-label="Matchup sections" className={`${segmentedGroup} scrollbar-none w-full overflow-x-auto overscroll-x-contain`}>
+    <div ref={tabList} role="tablist" aria-label="Matchup sections" className={`${segmentedGroup} scrollbar-none w-full overflow-x-auto overscroll-x-contain`}>
       {tabs.map((tab, index) => (
         <button
           key={tab}
