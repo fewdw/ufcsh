@@ -1,6 +1,7 @@
 import test from "node:test";
+import { mockFetch } from "../mock-fetch.ts";
 import assert from "node:assert/strict";
-import { scrapeEventDetail, swapDetailCorners, type FightDetail } from "./ufcstats.ts";
+import { scrapeEventDetail, scrapeFightDetail, swapDetailCorners, type FightDetail } from "./ufcstats.ts";
 
 test("a winner listed first turns the stored stats round instead of dropping them", () => {
   const detail: FightDetail = {
@@ -36,4 +37,27 @@ test("an event page with a bout row it can't tie to a fight is rejected, not rea
   await assert.rejects(scrapeEventDetail("face0000000000s4"), /Incomplete event page/);
   t.mock.method(globalThis, "fetch", async () => new Response(page(row('data-link="http://ufcstats.com/fight-details/cccc"'))));
   assert.equal((await scrapeEventDetail("face0000000000s2")).fights.length, 1);
+});
+
+test("event and fight pages read versioned UFCStats award icons, title belts and legacy filenames", async t => {
+  const icons = [
+    '<img src="/static/img/belt.667745c3d6ce.png" alt="Title fight"><img src="/static/img/perf.60f088ccf1de.png" alt="PERF">',
+    '<img src="/static/img/fight.e40813a57457.png"><img src="/static/img/ko.d6e7ed52d79e.png">',
+    '<img src="/static/img/sub.png"><img src="/static/img/belt.png">',
+    '<img src="/static/img/new.webp" alt="FIGHT" class="bonus-icon">',
+    '<img src="/static/img/profile-fight.png">',
+  ];
+  const rows = icons.map((images, i) => `<tr data-href="/fight-details/abcd${i}"><td></td>
+    <td><p><a href="/fighter-details/aaa">A Fixture</a></p><p><a href="/fighter-details/bbb">B Fixture</a></p></td>
+    <td></td><td></td><td></td><td></td><td><p>Lightweight<br>${images}</p></td></tr>`);
+  mockFetch(t, async (url: string) => new Response(url.includes("event-details")
+    ? `<table>${rows.join("")}</table>`
+    : `<i class="b-fight-details__fight-title">${icons[0]} UFC BMF Title Bout</i><div class="b-fight-details__person"></div><p class="b-fight-details__text"></p>`));
+  const { fights } = await scrapeEventDetail("face0000000000b1");
+  assert.deepEqual(fights.map(f => [f.titleFight, f.bonuses.perfKind, f.bonuses.fotn]), [
+    [true, "perf", false], [false, "ko", true], [true, "sub", false], [false, undefined, true], [false, undefined, false],
+  ]);
+  const bout = await scrapeFightDetail(fights[0].id);
+  assert.deepEqual(bout.bonuses, { perf: true, perfKind: "perf", fotn: false });
+  assert.equal(bout.titleBout, "title");
 });

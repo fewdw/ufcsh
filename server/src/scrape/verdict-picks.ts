@@ -11,7 +11,11 @@ import { VERDICT } from "./verdict.ts";
  * one has picked is priced at a flat 4.2.
  */
 
-export type VerdictPickSplit = { ko: number; submission: number; decision: number };
+type Method = "ko" | "submission" | "decision";
+export type VerdictPickSplit = Record<Method, number> & {
+  /** The one exact ballot Verdict publishes. Keep it with its fighter through corner swaps. */
+  top?: { method: Method; round: number | null; count: number; rounds: number };
+};
 /**
  * `total` is what the counts add up to; `least` the fewest picks the prices
  * allow, and `exact` when that is the only total they allow. `fits` is false
@@ -36,13 +40,13 @@ export type VerdictPickFight = VerdictPickBout & {
   card: VerdictPickBout[];
 };
 
-const METHODS: Record<number, keyof VerdictPickSplit> = { 0: "decision", 1: "submission", 2: "ko" };
+const METHODS: Record<number, Method> = { 0: "decision", 1: "submission", 2: "ko" };
 const UNPICKED = 4.2;
 const HALF_CENT = 0.005 + 1e-9;
 /** A search wider than this means the inputs are nonsense; give up. */
 const MAX_SEARCH = 2_000_000;
 
-type Bucket = { side: 0 | 1; method: keyof VerdictPickSplit; price: number };
+type Bucket = { side: 0 | 1; method: Method; price: number };
 
 /** The counts a price allows for a total: total / count rounds to the price. */
 const countsFor = (total: number, price: number): [number, number] => [
@@ -160,8 +164,13 @@ export function verdictPickCounts(fight: any): VerdictPicks | null {
   const zeroSets = new Set(solutions.map(s => [...s.unpicked].map(b => all.indexOf(b)).join(",")));
   if (zeroSets.size > 1) return null;
   const split = (counts: number[], side: 0 | 1): VerdictPickSplit => {
-    const out = { ko: 0, submission: 0, decision: 0 };
+    const out: VerdictPickSplit = { ko: 0, submission: 0, decision: 0 };
     all.forEach((b, index) => { if (b.side === side) out[b.method] = counts[index]; });
+    const round = top.roundNumber;
+    if (side === topSide && fight.roundsCount === rounds && Number.isSafeInteger(count)
+      && (topMethod === "decision" || Number.isInteger(round) && round >= 1 && round <= rounds)) {
+      out.top = { method: topMethod, round: topMethod === "decision" ? null : round, count, rounds };
+    }
     return out;
   };
   if (solutions.length) {

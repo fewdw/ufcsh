@@ -19,14 +19,36 @@ Verdict MMA has taken fan picks on every UFC main card since UFC 205 (November
 2016) and on prelims too since 2024. `verdict-picks.ts` stores them on the bout
 (`fights.verdict_picks_json`, in our corner order, with the two fighter ids it
 was matched to). The community picks panel shows one combined winner pie, one
-combined method pie and one round/decision bar chart. Round percentages use
-all picks: decisions from both sources go under
-DEC; picks without a published finish round go under ?. Verdict publishes no
-finish-round totals, so its knockout/submission picks stay unspecified. The
-round chart stays visible when Verdict picks are included, even if there are
-no local picks.
+combined method pie and stacked bars for rounds and decisions. Each row shows
+both fighters and their combined share of all picks. When rounding the two
+corners independently would miss the row total by a point, each gets half
+the correction. Shares below one percent still show as <1%. Local winner-only
+picks and finishes without a round appear under No round.
 
-Verdict publishes no counts. Its public `/api/v1/fight` prices every option as
+Verdict publishes only its most popular exact ballot. The nested round rates
+in its fight feed are all 100, so they cannot give a breakdown. New reads
+keep the top ballot on its fighter. If the scheduled length matches, the chart
+reserves that exact count for a top finish and caps each other fighter/method/
+round combination at that count. Older stored polls work without this optional
+field and need no new archive walk.
+
+For three- and five-round fights, `client/src/predictionRounds.ts` estimates
+the remaining Verdict finishes separately for each fighter and method.
+
+- When each round has a price for that fighter and method, the chart weights
+  the rounds by implied probability at the best available sportsbook price.
+- Otherwise it uses historical UFC finish counts by method and scheduled
+  length. The fixed sample covers 2000-01-01 through 2016-11-11, before
+  Verdict's first UFC poll. Group fights by UFCStats Time format (three or
+  five five-minute rounds), method (KO/TKO or SUB) and finish round.
+- After filling any capped rounds, the largest fractional remainders get the
+  leftover picks. Each fighter's method totals stay intact. The heading
+  “Round estimates” flags modeled timing. These weights approximate fan
+  choices and cannot recover the actual votes. The API's round counts,
+  saved picks and scoring stay local.
+  Unknown and unsupported lengths keep Verdict finishes under No round.
+
+Verdict publishes no overall total. Its public `/api/v1/fight` prices every option as
 total ÷ picks on it, to two decimals (4.2 when nobody picked it), and names the
 most common exact ballot with its count. `verdictPickCounts`
 (`scrape/verdict-picks.ts`) finds every total those prices allow and gives each
@@ -136,10 +158,11 @@ than waiting for that next bout's delayed round feed. A card whose expected
 start is over 36 hours old closes entirely even if its feed is incomplete.
 
 The source is the same UFCStats live feed used by the app, so real-world starts
-can precede the feed update. Every save and removal checks the latest stored
-card inside the write transaction. Observed locks persist in `prediction_locks`
-and never reopen if the feed regresses. The browser polls every three seconds;
-its displayed state does not authorize a write after a server lock.
+can precede the feed update. Creating, editing and removing a pick all close
+at the same deadline, even while its result is pending. Every save and
+removal checks the latest stored card inside the write transaction. Observed
+locks persist in `prediction_locks` and never reopen if the feed regresses.
+The server enforces the lock even if the browser still shows a remove button.
 
 ## Points (version 1)
 

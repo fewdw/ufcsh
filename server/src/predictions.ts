@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { VerdictPickSplit as MethodSplit } from "./scrape/verdict-picks.ts";
 import { fightIsComplete, fightIsUnderway } from "./live-state.ts";
 import { byBoutPlace, cardOrder, estimatedStart, scheduledBout } from "./card-schedule.ts";
 import { ScoringError, type ScoringStore } from "./scoring.ts";
@@ -21,7 +22,6 @@ export type PredictionFight = {
   /** Verdict MMA's fans' picks (verdict-picks.ts), in our corner order. */
   verdict_picks_json?: string | null;
 };
-type MethodSplit = Record<PredictionMethod, number>;
 /** Picks made on Verdict MMA, as the community charts count them, in this
  * bout's corner order. `least` is the fewest picks Verdict's numbers allow and
  * `exact` says `total` is the only one they allow. */
@@ -46,7 +46,18 @@ export function externalPicks(json: string | null | undefined, bout?: { f1_id: s
   if (METHODS.reduce((n, method) => n + value.f1[method] + value.f2[method], 0) !== value.total) return null;
   const same = value.f1Id === bout.f1_id && value.f2Id === bout.f2_id;
   if (!same && !(value.f1Id === bout.f2_id && value.f2Id === bout.f1_id)) return null;
-  const split = (side: any): MethodSplit => ({ ko: side.ko, submission: side.submission, decision: side.decision });
+  const split = (side: any): MethodSplit => {
+    const result: MethodSplit = { ko: side.ko, submission: side.submission, decision: side.decision };
+    // Older polls have no top ballot. An unusable one never invalidates the method totals.
+    const top = side.top;
+    if (top && !(value.f1.top && value.f2.top) && METHODS.includes(top.method) && [3, 5].includes(top.rounds)
+      && whole(top.count) && top.count > 0 && top.count <= side[top.method]
+      && [value.f1, value.f2].every(s => Math.max(s.ko, s.submission) <= top.count * top.rounds)
+      && (top.method === "decision" ? top.round === null : whole(top.round) && top.round >= 1 && top.round <= top.rounds)) {
+      result.top = { method: top.method, round: top.round, count: top.count, rounds: top.rounds };
+    }
+    return result;
+  };
   return { source: String(value.source ?? "Verdict MMA"), sourceUrl: value.sourceUrl, total: value.total, least: value.least,
     // Picks lock when the card starts, so a bout under way or over is final
     // even if its last read came before Verdict said so.
@@ -220,8 +231,7 @@ export class PredictionStore {
         { fighterId: fight.f1_id, name: fight.f1_name },
         { fighterId: fight.f2_id, name: fight.f2_name },
       ],
-      /** Once the result is out the pick is part of the fan's record. */
-      removable: !fightIsComplete(fight),
+      removable: window.open,
       rules: PREDICTION_RULES, maxPoints: PREDICTION_MAX, fight };
   }
   summary(id: string) {
@@ -271,8 +281,7 @@ export class PredictionStore {
       for (const row of rows) counts.set(key(row), (counts.get(key(row)) ?? 0) + row.n);
       return counts;
     };
-    // Picks made on Verdict MMA join ours for who and how. They say nothing
-    // about which round, so the round counts stay ours alone.
+    // Keep recorded round counts local. Predict estimates Verdict timing separately.
     const external = externalPicks(bout?.verdict_picks_json, bout, !!bout && (fightIsComplete(bout) || fightIsUnderway(bout)));
     const local = rows.reduce((sum, row) => sum + row.n, 0);
     const total = local + (external?.total ?? 0);
@@ -318,16 +327,12 @@ export class PredictionStore {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const status = this.status(id);
-      // A pick can be taken back while the bout has no official result. Once
-      // the result is published it stays on the fan's record: a profile's
-      // accuracy would mean nothing if a wrong call could be deleted after it
-      // was settled.
-      if (remove ? !status.removable : !status.open) {
+      // A pending result can already be apparent to viewers. Every change,
+      // including removal from a profile, closes at the same deadline.
+      if (!status.open) {
         // Preserve the observed lock even though the attempted write fails.
         this.db.exec("COMMIT");
-        throw new ScoringError(409, remove
-          ? "This fight has a result. Your prediction stays on your record."
-          : status.reason);
+        throw new ScoringError(409, status.reason);
       }
       const old = this.db.prepare("SELECT revision FROM predictions WHERE fight_id = ? AND user_id = ?").get(id, user) as { revision: number } | undefined;
       if ((old?.revision ?? 0) !== input.revision) throw new ScoringError(409, "Your prediction changed in another tab. Reload before saving.");
@@ -411,6 +416,20 @@ export class PredictionStore {
     // not calls the fan got right or wrong.
     const settled = predictions.filter(row => row.result.state === "won" || row.result.state === "lost");
     const rate = (right: number, of: number) => ({ right, wrong: of - right, total: of, pct: of ? (right / of) * 100 : null });
+    // The deadline depends on other bouts. Load each card once, and only for
+    // pending picks on the page being shown.
+    const cards = new Map<string, PredictionContext>();
+    const removable = (row: typeof predictions[number]) => {
+      if (row.result.state !== "pending") return false;
+      const fight = fights.get(row.fightId)!;
+      let card = cards.get(fight.event_id);
+      if (!card) {
+        card = this.context(fight.id);
+        if (!card) return false;
+        cards.set(fight.event_id, card);
+      }
+      return card.eventOpen !== false && fightLock(this.db, { ...card, fight }, this.now()).open;
+    };
     return { total: predictions.length, offset, pageSize: 25,
       totals: { points: predictions.reduce((sum, row) => sum + (row.result.points ?? 0), 0),
         won: settled.filter(row => row.result.state === "won").length,
@@ -423,6 +442,6 @@ export class PredictionStore {
         method: rate(settled.filter(row => row.result.method > 0).length, settled.filter(row => row.pick.method != null).length),
         round: rate(settled.filter(row => row.result.round > 0).length, settled.filter(row => row.pick.round != null).length),
       },
-      predictions: predictions.slice(offset, offset + 25) };
+      predictions: predictions.slice(offset, offset + 25).map(row => ({ ...row, removable: removable(row) })) };
   }
 }

@@ -101,10 +101,12 @@ export default function InfoPage() {
           </Section>
 
           <Section id="changelog">
-            <p><time dateTime="2026-12-13">December 13, 2026</time></p>
+            <p><time dateTime="2026-12-14">December 14, 2026</time></p>
             <ul>
-              <li>Swipe left or right on a touchscreen to switch events or matchups.</li>
-              <li>Sportsbook odds for upcoming fights now refresh faster across the whole card.</li>
+              <li>Restored missing post-fight bonuses and title belts on event cards.</li>
+              <li>Share a Stats leaderboard with your filters and fighter comparison intact.</li>
+              <li>Predict now shows estimated finish rounds for Verdict picks.</li>
+              <li>Editing and removing a prediction now have the same deadline.</li>
             </ul>
           </Section>
         </div>

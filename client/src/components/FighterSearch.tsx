@@ -6,7 +6,7 @@ import { parseSearch, useSearch } from "../useSearch";
 import { useSearchSelection } from "./searchInteraction";
 import SearchFeedback from "./SearchFeedback";
 
-export type PickedFighter = SearchResults["fighters"][number];
+export type PickedFighter = Pick<SearchResults["fighters"][number], "id" | "name" | "photo_url">;
 
 /**
  * Type-to-add fighter picker, shared by Statistics
