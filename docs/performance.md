@@ -33,6 +33,23 @@ The cache charged 867,616 bytes including keys in both runs. Each entry now
 retains just the encoded bytes in its own buffer. This measures retained
 buffer memory and excludes other process memory.
 
+## Touch navigation between cards and matchups (2026-12-13)
+
+On dev-pc, drove Chromium touch input against a production client build
+using the local preview API. Swiped to a later card and back, then toward
+the opener and back on a matchup. Each drag used ten moves. Sampled the
+track transform and incoming heading on each animation frame from the
+first nonzero offset through settling.
+
+At 390 × 844, mounting the adjacent pane on the first move left its
+heading absent for 1–3 frames per swipe. Preparing the two neighbours
+during idle time removed those gaps. With at least a second between
+gestures, all 20 swipes across 320 × 568, 390 × 844, 844 × 390,
+768 × 1024 and 1366 × 768 showed an incoming heading throughout.
+The longest interval across the 668 moving frames in that run was 17 ms
+(rounded). These are browser samples on a warm local connection. They
+do not measure physical display latency or cold network loads.
+
 ## Tail latency and source lag (2026-12-13)
 
 In seven days, 21 public requests took at least 300 ms. Nine were stats

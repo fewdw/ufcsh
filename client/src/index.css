@@ -589,6 +589,15 @@ select:not([multiple]):not([size]) {
     height: 170px;
   }
 }
+@container (max-width: 23rem) {
+  .matchup-top-card .matchup-hero { column-gap: 6px; }
+  .matchup-top-card .matchup-identity { overflow-wrap: anywhere; }
+  .matchup-top-card .matchup-portrait > [data-fighter-portrait] {
+    max-width: 100%;
+    height: auto;
+    aspect-ratio: 112 / 170;
+  }
+}
 @container (min-width: 40rem) and (max-width: 57.99rem) {
   .matchup-top-card .matchup-portrait > [data-fighter-portrait] {
     width: 145px;

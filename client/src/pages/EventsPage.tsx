@@ -1,3 +1,4 @@
+import SwipePager from "../components/SwipePager";
 import EventCrew from "../components/EventCrew";
 import { PANEL } from "../components/chartTokens";
 import { CareerStatModal } from "../components/CareerStatDetails";
@@ -536,7 +537,7 @@ function CenterBlock({ fight, past, cancellation }: { fight: EventFight; past: b
   );
 }
 
-function FightRow({ fight, past, eventId, live = false, cancellation }: { fight: EventFight; past: boolean; eventId: string; live?: boolean; cancellation?: CancelledBout }) {
+function FightRow({ fight, past, eventId, live = false, cancellation, preview }: { preview?: boolean; fight: EventFight; past: boolean; eventId: string; live?: boolean; cancellation?: CancelledBout }) {
   const navigate = useNavigate();
   const { settings } = useSettings();
   // During a live event some fights are already finished — show their results.
@@ -545,7 +546,7 @@ function FightRow({ fight, past, eventId, live = false, cancellation }: { fight:
   // pressing the row is enough notice to have it loaded by the time it opens.
   const warm = () => warmFight(fight, settings.rankingSource);
   const row = useRef<HTMLDivElement>(null);
-  useWarmOnScreen(row, cancellation ? null : fight, settings.rankingSource);
+  useWarmOnScreen(row, preview || cancellation ? null : fight, settings.rankingSource);
   const open = () => navigate(`/fights/${fight.id}`, { state: { eventId, eventReturnDepth: 1 } });
   // Beside the price in the face-off layout; the compact layout writes its own.
   const weightClassRow = (
@@ -951,10 +952,10 @@ function CardMoves({ fights, eventId, format }: { fights: EventFight[]; eventId:
 }
 
 /** One event's card. */
-function EventPane({ eventId, oddsMode, nav, home = false }: { eventId: string; oddsMode: boolean; nav: EventNav; home?: boolean }) {
+function EventPane({ eventId, oddsMode, nav, home = false, preview = false }: { preview?: boolean; eventId: string; oddsMode: boolean; nav: EventNav; home?: boolean }) {
   const { settings, update } = useSettings();
   const navigate = useNavigate();
-  useShortcutNav({
+  useShortcutNav(preview ? null : {
     context: "events by date",
     prevLabel: nav.prev ? `earlier card (${nav.prev.name})` : "earlier card",
     nextLabel: nav.next ? `later card (${nav.next.name})` : "later card",
@@ -963,16 +964,22 @@ function EventPane({ eventId, oddsMode, nav, home = false }: { eventId: string; 
   });
   const url = withRanking(`/api/events/${eventId}`, settings.rankingSource);
   const { data: event, loading, error } = useApi<EventDetail>(url,
-    data => data?.refreshing ? 5_000 : isFightDay(data?.date) ? 15_000 : data?.status !== "past" || data.results_pending ? 5 * 60_000 : 0);
+    preview ? 0 : data => data?.refreshing ? 5_000 : isFightDay(data?.date) ? 15_000 : data?.status !== "past" || data.results_pending ? 5 * 60_000 : 0);
+  // Promoting an idle preview keeps the same URL inside useApi, so recheck
+  // its freshness just as we would on opening the card from a link.
+  useEffect(() => {
+    if (!preview) void apiCache.load(url, 5_000);
+  }, [preview, url]);
   const isLive = isFightDay(event?.date);
-  const eventScroll = useRouteScrollRestoration<HTMLDivElement>("event:card", Boolean(event), eventId);
+  const eventScroll = useRouteScrollRestoration<HTMLDivElement>("event:card", !preview && Boolean(event), eventId);
   // Any card still ahead of us counts down; a finished one has nothing left
   // to count, so its clock never starts.
-  const now = useNow(event?.status !== "past");
+  const now = useNow(!preview && event?.status !== "past");
   const eventDescription = event
     ? `${event.name} fight card with ${event.fights.length} matchups, odds${event.status === "past" ? " and results" : ""}.${event.location ? ` Live from ${event.location}.` : ""}`
     : "Browse UFC event fight cards, matchup odds and results.";
   useSeo({
+    enabled: !preview,
     title: event?.name ?? "UFC Events & Fight Cards",
     description: eventDescription,
     path: home ? "/" : `/events/${eventId}`,
@@ -995,9 +1002,9 @@ function EventPane({ eventId, oddsMode, nav, home = false }: { eventId: string; 
   // Read from the opener up, the card runs in the order it is fought.
   const openerFirst = settings.cardOrder === "opener";
   const oddsCard = oddsMode && (!event || event.fights.some(hasFightOdds));
-  const pane = "page-scroll @container flex h-full min-h-0 flex-col gap-2 overflow-y-auto pb-[calc(env(safe-area-inset-bottom)+3.25rem)] sm:gap-3 sm:pb-0 sm:pr-1";
+  const pane = "page-scroll [touch-action:pan-y_pinch-zoom] @container flex h-full min-h-0 flex-col gap-2 overflow-y-auto pb-[calc(env(safe-area-inset-bottom)+3.25rem)] sm:gap-3 sm:pb-0 sm:pr-1";
   // Stepping through cards one after another, the next is already here.
-  const loaded = Boolean(event);
+  const loaded = !preview && Boolean(event);
   const prevUrl = nav.prev ? withRanking(`/api/events/${nav.prev.id}`, settings.rankingSource) : null;
   const nextUrl = nav.next ? withRanking(`/api/events/${nav.next.id}`, settings.rankingSource) : null;
   useEffect(() => {
@@ -1009,7 +1016,7 @@ function EventPane({ eventId, oddsMode, nav, home = false }: { eventId: string; 
   // narrow enough to stack its bouts. They stay put while the next card
   // loads, so a quick second tap lands on them, never on a bout beneath.
   const navigation = (
-    <CardNavigation label="Event navigation" className="@3xl:hidden"
+    <CardNavigation preview={preview} label="Event navigation" className="@3xl:hidden"
       previous={<StepLink event={nav.prev} direction="prev" className={NAV_STEP} />}
       // Reading the whole card's odds, the way out is back to the card.
       center={oddsCard
@@ -1051,6 +1058,9 @@ function EventPane({ eventId, oddsMode, nav, home = false }: { eventId: string; 
   const oddsFights = event.fights.filter(hasFightOdds);
   const showSections = !past && !event.potential;
   const cardFights = showSections ? cardSections(event.fights, openerFirst) : openerFirst ? [...event.fights].reverse() : event.fights;
+  // The adjacent card always opens at the top. Even compact bouts take at
+  // least 85px, so only mount enough rows to fill the screen during a drag.
+  const visibleFights = preview ? cardFights.slice(0, Math.ceil(window.innerHeight / 85)) : cardFights;
   const hasSections = event.fights.some((fight) => fight.segment);
   const announced = (["main", "prelims", "early"] as CardSegment[])
     .map((segment) => ({ segment, at: segmentStart(event.schedule, segment) }))
@@ -1143,7 +1153,7 @@ function EventPane({ eventId, oddsMode, nav, home = false }: { eventId: string; 
           {event.fights.length === 0 ? (
             <div className="px-6 py-10 text-center text-sm text-zinc-400">{event.potential ? "No potential matchups have odds available yet." : "Fight card not announced yet."}</div>
           ) : (
-            cardFights.map((fight, index) => {
+            visibleFights.map((fight, index) => {
               const newSegment = showSections
                 ? index === 0 || fight.segment !== cardFights[index - 1]?.segment
                 : Boolean(fight.segment) && fight.segment !== cardFights[index - 1]?.segment;
@@ -1154,16 +1164,16 @@ function EventPane({ eventId, oddsMode, nav, home = false }: { eventId: string; 
                       marker sits with the weight class in the centre column, so the
                       box holds one row that centres like every other. */}
                   <div className={fight.id === liveId ? "m-1.5 overflow-hidden rounded-xl border border-emerald-200 bg-emerald-50/30" : ""}>
-                    <FightRow fight={fight} live={fight.id === liveId} past={past || fight.f1.outcome != null || fight.f2.outcome != null} eventId={event.id} />
+                    <FightRow preview={preview} fight={fight} live={fight.id === liveId} past={past || fight.f1.outcome != null || fight.f2.outcome != null} eventId={event.id} />
                   </div>
                 </div>
               );
             })
           )}
-          {event.cancelled?.length ? <CancelledBouts bouts={event.cancelled} eventId={event.id} /> : null}
+          {!preview && event.cancelled?.length ? <CancelledBouts bouts={event.cancelled} eventId={event.id} /> : null}
         </section>
       )}
-      {!event.potential && !oddsCard ? <EventCrew key={event.id} eventId={event.id} /> : null}
+      {!preview && !event.potential && !oddsCard ? <EventCrew key={event.id} eventId={event.id} /> : null}
     </div>
   );
 }
@@ -1173,6 +1183,7 @@ function EventPane({ eventId, oddsMode, nav, home = false }: { eventId: string; 
 const NO_EVENTS: EventListItem[] = [];
 
 export default function EventsPage() {
+  const navigate = useNavigate();
   const { eventId, fightId } = useParams();
   const { settings } = useSettings();
   const location = useLocation();
@@ -1222,6 +1233,10 @@ export default function EventsPage() {
   const selectedId = shownEventId ?? openFight?.event.id ?? fightEventIdHint ?? null;
 
   const oddsMode = new URLSearchParams(location.search).get("odds") === "1";
+  const neighbours = useMemo(() => shownEventId ? eventNeighbours(events ?? NO_EVENTS, shownEventId) : null, [events, shownEventId]);
+  const step = (event: EventListItem | null) => event && ({
+    id: event.id, go: () => navigate(`/events/${event.id}`, { state: { scrollTop: true } }),
+  });
   const dock = fightId ? DOCK.matchup : DOCK.card;
 
   return (
@@ -1252,8 +1267,11 @@ export default function EventsPage() {
       <main className={`${mobileEventsOpen ? "hidden" : "block"} min-h-0 min-w-0 flex-1 ${dock.main}`}>
         {fightId ? (
           <FightView fightId={fightId} eventIdHint={openFight?.event.id ?? fightEventIdHint} />
-        ) : shownEventId ? (
-          <EventPane eventId={shownEventId} home={!eventId} oddsMode={oddsMode} nav={{ ...eventNeighbours(events ?? NO_EVENTS, shownEventId), onBrowse: browseEvents }} />
+        ) : shownEventId && neighbours ? (
+          <SwipePager id={shownEventId} prev={step(neighbours.prev)} next={step(neighbours.next)}
+            renderPreview={id => <EventPane preview eventId={id} oddsMode={false} nav={{ ...eventNeighbours(events ?? NO_EVENTS, id), onBrowse: browseEvents }} />}>
+            <EventPane eventId={shownEventId} home={!eventId} oddsMode={oddsMode} nav={{ ...neighbours, onBrowse: browseEvents }} />
+          </SwipePager>
         ) : (
           <div className={`flex h-full items-center justify-center ${shell}`}>
             <div role="status" className="text-sm text-zinc-400">{!events && loading ? "Loading events…" : !events && error ? "Could not load events." : "Select an event."}</div>

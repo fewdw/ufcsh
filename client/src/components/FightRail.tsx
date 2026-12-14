@@ -209,12 +209,13 @@ const stripScroll = new Map<string, number>();
  * row stays where the reader left it, moving only as far as it takes to show
  * the open bout whole.
  */
-export function FightStrip({ eventId, currentId, returnDepth, onReselect, className = "" }: {
+export function FightStrip({ eventId, currentId, returnDepth, onReselect, preview, className = "" }: {
   eventId: string;
   currentId: string;
   returnDepth: number | null;
   /** The open bout's own tile was tapped: back to the top of it. */
   onReselect: () => void;
+  preview?: boolean;
   className?: string;
 }) {
   const { settings } = useSettings();
@@ -241,8 +242,8 @@ export function FightStrip({ eventId, currentId, returnDepth, onReselect, classN
       if (tile.offsetLeft < left) scroller.scrollLeft = tile.offsetLeft;
       else if (tile.offsetLeft + tile.offsetWidth > right) scroller.scrollLeft = tile.offsetLeft + tile.offsetWidth - scroller.clientWidth;
     }
-    stripScroll.set(eventId, scroller.scrollLeft);
-  }, [currentId, eventId, ready]);
+    if (!preview) stripScroll.set(eventId, scroller.scrollLeft);
+  }, [currentId, eventId, ready, preview]);
   // Until the card arrives the row is held open with empty tiles, so the
   // matchup under it isn't pushed down when it fills in.
   if (!event && !error) {
@@ -264,7 +265,7 @@ export function FightStrip({ eventId, currentId, returnDepth, onReselect, classN
   const search = cardFightSearch(location.search);
   return (
     <nav aria-label="Fights on this card" className={className}>
-      <div ref={row} onScroll={(e) => stripScroll.set(eventId, e.currentTarget.scrollLeft)}
+      <div ref={row} onScroll={(e) => !preview && stripScroll.set(eventId, e.currentTarget.scrollLeft)}
         className="scrollbar-none relative flex gap-2 overflow-x-auto overscroll-x-contain">
         {fights.map((f) => {
           const isCurrent = f.id === currentId;

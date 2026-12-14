@@ -43,9 +43,10 @@ export const NAV_STEP = "inline-flex h-8 items-center gap-1 rounded-full px-3 te
 
 /** Prev, the list and Next: a thin bar heading the card from a tablet up, and
  *  a pill always floating at the bottom of a phone's screen. */
-export function CardNavigation({ label, previous, center, next, className = "" }: {
+export function CardNavigation({ label, previous, center, next, preview, className = "" }: {
   label: string;
   previous: ReactNode;
+  preview?: boolean;
   center: ReactNode;
   next: ReactNode;
   className?: string;
@@ -57,12 +58,12 @@ export function CardNavigation({ label, previous, center, next, className = "" }
   // first paint: a pill a frame late lets a quick tap through to the card.
   useLayoutEffect(() => {
     const card = bar.current?.parentElement;
-    if (!card) return;
+    if (!card || preview) return;
     setShown(card.getClientRects().length > 0);
     const observer = new IntersectionObserver(([entry]) => setShown(entry.isIntersecting));
     observer.observe(card);
     return () => observer.disconnect();
-  }, []);
+  }, [preview]);
   return (
     <>
       <nav ref={bar} aria-label={label} className={`${PANEL} hidden shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-1 p-1 sm:grid ${className}`}>
@@ -70,7 +71,7 @@ export function CardNavigation({ label, previous, center, next, className = "" }
         <div className="min-w-0">{center}</div>
         <div className="min-w-0 justify-self-end">{next}</div>
       </nav>
-      {createPortal(
+      {!preview && createPortal(
         // Taps in quick succession are each a step, never a double-tap zoom.
         <nav aria-label={label} inert={!shown} data-dock-nav={shown ? "" : undefined}
           className={`touch-manipulation fixed bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-zinc-200 bg-white/95 p-1 shadow-lg backdrop-blur sm:hidden [&_[data-nav-extra]]:static [&_[data-nav-extra]]:translate-y-0 [&_[data-nav-extra]]:h-8 [&_[data-nav-extra]]:w-10 ${
