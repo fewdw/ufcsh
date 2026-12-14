@@ -1,5 +1,5 @@
 import { PANEL } from "./chartTokens";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import type { VenueRef } from "../api";
@@ -43,43 +43,29 @@ export const NAV_STEP = "inline-flex h-8 items-center gap-1 rounded-full px-3 te
 
 /** Prev, the list and Next: a thin bar heading the card from a tablet up, and
  *  a pill always floating at the bottom of a phone's screen. */
-export function CardNavigation({ label, previous, center, next, className = "" }: {
+export function CardNavigation({ label, previous, center, next, dock, className = "" }: {
   label: string;
   previous: ReactNode;
+  dock?: boolean;
   center: ReactNode;
   next: ReactNode;
   className?: string;
 }) {
-  const bar = useRef<HTMLElement>(null);
-  const [shown, setShown] = useState(false);
-  // The pill shows while the card it steps through does, so it leaves with
-  // the card when the phone swaps in the events list. It is there from the
-  // first paint: a pill a frame late lets a quick tap through to the card.
-  useLayoutEffect(() => {
-    const card = bar.current?.parentElement;
-    if (!card) return;
-    setShown(card.getClientRects().length > 0);
-    const observer = new IntersectionObserver(([entry]) => setShown(entry.isIntersecting));
-    observer.observe(card);
-    return () => observer.disconnect();
-  }, []);
+  // The phone dock belongs to the page outside the sliding panes. Its
+  // controls update in place when the route changes, even on a cold swipe.
+  if (dock) return createPortal(
+    <nav aria-label={label} data-dock-nav=""
+      className="touch-manipulation fixed bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-zinc-200 bg-white/95 p-1 shadow-lg backdrop-blur sm:hidden [&_[data-nav-extra]]:static [&_[data-nav-extra]]:translate-y-0 [&_[data-nav-extra]]:h-8 [&_[data-nav-extra]]:w-10">
+      {previous}{center}{next}
+    </nav>,
+    document.body,
+  );
   return (
-    <>
-      <nav ref={bar} aria-label={label} className={`${PANEL} hidden shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-1 p-1 sm:grid ${className}`}>
-        <div className="min-w-0 justify-self-start">{previous}</div>
-        <div className="min-w-0">{center}</div>
-        <div className="min-w-0 justify-self-end">{next}</div>
-      </nav>
-      {createPortal(
-        // Taps in quick succession are each a step, never a double-tap zoom.
-        <nav aria-label={label} inert={!shown} data-dock-nav={shown ? "" : undefined}
-          className={`touch-manipulation fixed bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-zinc-200 bg-white/95 p-1 shadow-lg backdrop-blur sm:hidden [&_[data-nav-extra]]:static [&_[data-nav-extra]]:translate-y-0 [&_[data-nav-extra]]:h-8 [&_[data-nav-extra]]:w-10 ${
-            shown ? "" : "invisible"}`}>
-          {previous}{center}{next}
-        </nav>,
-        document.body,
-      )}
-    </>
+    <nav aria-label={label} className={`${PANEL} hidden shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-1 p-1 sm:grid ${className}`}>
+      <div className="min-w-0 justify-self-start">{previous}</div>
+      <div className="min-w-0">{center}</div>
+      <div className="min-w-0 justify-self-end">{next}</div>
+    </nav>
   );
 }
 

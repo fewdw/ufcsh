@@ -79,6 +79,75 @@ The cache charged 867,616 bytes including keys in both runs. Each entry now
 retains just the encoded bytes in its own buffer. This measures retained
 buffer memory and excludes other process memory.
 
+## Touch navigation between cards and matchups (2026-12-13)
+
+On dev-pc, drove Chromium touch input against a production client build
+using the local preview API. Swiped to a later card and back, then toward
+the opener and back on a matchup. Each drag used ten moves. Sampled the
+track transform and incoming heading on each animation frame from the
+first nonzero offset through settling.
+
+At 390 × 844, mounting the adjacent pane on the first move left its
+heading absent for 1–3 frames per swipe. Preparing the two neighbours
+during idle time removed those gaps. With at least a second between
+gestures, all 20 swipes across 320 × 568, 390 × 844, 844 × 390,
+768 × 1024 and 1366 × 768 showed an incoming heading throughout.
+The longest interval across the 668 moving frames in that run was 17 ms
+(rounded). These are browser samples on a warm local connection. They
+do not measure physical display latency or cold network loads.
+
+A follow-up check at 390 × 844 tracked the phone pill through the route
+change, including 620 ms after touch release. On the development preview
+at `866fe57`, the pill disappeared for 9 frames on each event swipe and
+11 and 15 frames on the two matchup swipes. Moving the pill outside the
+sliding panes kept the same element visible at the same height in all
+194 sampled frames across the four swipes. With a browser fixture of
+three bouts and one cancellation, the incoming Cancelled heading also
+kept its DOM node and vertical position through both event changes.
+Check node identity as well as visibility to catch a remount at release.
+
+### Consecutive swipes
+
+At 390 × 844, repeat three 158 px rightward flicks with six touch moves
+each. Wait 80, 180 or 340 ms from release to the next touch, starting
+from home and then from the first matchup on the card for each interval.
+Count history pushes and sample the first animation frame that observes
+each push. This measures the start of navigation. Data loading and the
+rest of the animation can take longer.
+
+On the production client at `e83cb0f`, only 13 of 18 flicks navigated.
+At 80 ms spacing, three of six touches landed outside the moving track.
+The first frame showing the new URL came 315–318 ms after release.
+Listening on the fixed viewport and navigating on release accepted all
+18 flicks, with the URL change visible after 14–16 ms. The longest frame
+interval rounded to 17 ms across these six runs.
+
+The development preview also accepted all 18 gestures. Reusing row
+contents and skipping the hidden wide layout on phones reduced the
+longest observed frame interval from 100 to 67 ms. Event cards still
+showed occasional long frames in development. In a separate check,
+swiping from 981 px down the card previously reset it to the top while
+it was still visible. Keeping both panes in DOM order and all rows
+mounted preserved the outgoing scroll offset until it left the screen.
+
+### Shared matchup header and fight strip
+
+At 390 × 844 on the development preview at `d4f4ec4`, the active
+matchup and its two neighbours each mounted an event heading and a row
+of fight tiles. Start at the fifth matchup, swipe toward the opener
+three times and then back once, with 100 ms between gestures. The
+original strip stopped being the active row for 83 of 102 sampled frames.
+
+With the event heading and strip outside the moving track, the production
+client kept one heading at the same position through 20 swipes at five
+sizes (320 × 568 through 1366 × 1024). The phone strip stayed mounted
+and stationary through all 199 samples at 320 and 390 px wide. Its
+selection outline reached the active tile, and dragging the strip left
+the open matchup unchanged. The longest sampled frame interval rounded
+to 17 ms on the two portrait phones and 33 ms on the wider layouts.
+From the bottom of the matchup, also check that the incoming portraits
+are visible during the drag and Back restores the previous scroll offset.
+
 ## Tail latency and source lag (2026-12-13)
 
 In seven days, 21 public requests took at least 300 ms. Nine were stats

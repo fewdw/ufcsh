@@ -222,27 +222,41 @@ export function FightStrip({ eventId, currentId, returnDepth, onReselect, classN
   const row = useRef<HTMLDivElement>(null);
   const { data: event, error } = useApi<EventDetail>(withRanking(`/api/events/${eventId}`, settings.rankingSource));
   const fights = event ? [...event.fights].reverse() : [];
-  const ready = fights.some((f) => f.id === currentId);
+  const indicator = useRef<HTMLSpanElement>(null);
+  const selected = fights.findIndex(f => f.id === currentId);
   useLayoutEffect(() => {
     const scroller = row.current;
+    const outline = indicator.current;
     const tile = scroller?.querySelector<HTMLElement>("[aria-current='page']");
-    if (!scroller || !tile) return;
-    const saved = stripScroll.get(eventId);
-    if (saved == null) {
-      // First look at this card: the open bout in the middle. The browser
-      // stops at either end, so the first and last bouts sit there.
-      scroller.scrollLeft = tile.offsetLeft - (scroller.clientWidth - tile.offsetWidth) / 2;
-    } else {
-      // Afterwards the row stays put, moving only as far as it takes to show
-      // the open bout whole.
-      scroller.scrollLeft = saved;
-      const left = scroller.scrollLeft;
-      const right = left + scroller.clientWidth;
-      if (tile.offsetLeft < left) scroller.scrollLeft = tile.offsetLeft;
-      else if (tile.offsetLeft + tile.offsetWidth > right) scroller.scrollLeft = tile.offsetLeft + tile.offsetWidth - scroller.clientWidth;
-    }
-    stripScroll.set(eventId, scroller.scrollLeft);
-  }, [currentId, eventId, ready]);
+    if (!scroller || !tile || !outline) return;
+
+    const align = (animate: boolean) => {
+      const width = scroller.clientWidth;
+      if (!width) return; // The vertical rail takes over on wide screens.
+      const left = tile.offsetLeft;
+      const size = tile.offsetWidth;
+      const first = !outline.style.width;
+      const start = first ? stripScroll.get(eventId) ?? left - (width - size) / 2 : scroller.scrollLeft;
+      // Leave manual scrolling alone when the selection is already visible.
+      // Otherwise bring just the clipped edge into view.
+      const target = Math.max(left + size - width, Math.min(left, start));
+      const smooth = animate && !first && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      outline.style.width = `${size}px`;
+      outline.style.transitionDuration = smooth ? "210ms" : "0ms";
+      outline.style.transform = `translateX(${left}px)`;
+      scroller.scrollTo({ left: target, behavior: smooth ? "smooth" : "instant" });
+    };
+    align(true);
+    // Rotation can reveal the phone strip or change how many tiles fit.
+    let width = scroller.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (width === scroller.clientWidth) return;
+      width = scroller.clientWidth;
+      align(false);
+    });
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [currentId, eventId, selected, fights.length]);
   // Until the card arrives the row is held open with empty tiles, so the
   // matchup under it isn't pushed down when it fills in.
   if (!event && !error) {
@@ -264,8 +278,10 @@ export function FightStrip({ eventId, currentId, returnDepth, onReselect, classN
   const search = cardFightSearch(location.search);
   return (
     <nav aria-label="Fights on this card" className={className}>
-      <div ref={row} onScroll={(e) => stripScroll.set(eventId, e.currentTarget.scrollLeft)}
+      <div ref={row} onScroll={(e) => { if (e.currentTarget.clientWidth) stripScroll.set(eventId, e.currentTarget.scrollLeft); }}
         className="scrollbar-none relative flex gap-2 overflow-x-auto overscroll-x-contain">
+        {selected >= 0 && <span ref={indicator} aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 z-10 rounded-2xl border-2 border-zinc-500 transition-transform ease-out dark:border-zinc-300" />}
         {fights.map((f) => {
           const isCurrent = f.id === currentId;
           const isLive = f.id === liveId;
@@ -279,12 +295,10 @@ export function FightStrip({ eventId, currentId, returnDepth, onReselect, classN
               aria-current={isCurrent ? "page" : undefined}
               aria-label={`${f.f1.name} vs ${f.f2.name}${isLive ? ", live now" : ""}`}
               onPointerDown={() => warmFight(f, settings.rankingSource)}
-              // Each bout is a panel like any other; the open one only draws
-              // its outline a shade darker, as a selected row does.
               // Faces only: the names are in the link's label and title.
               title={`${f.f1.name} vs ${f.f2.name}`}
               className={`relative flex shrink-0 items-center gap-2 rounded-2xl border bg-white p-2 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${
-                isLive ? "border-emerald-300" : isCurrent ? "border-zinc-400" : "border-zinc-200"}`}
+                isLive ? "border-emerald-300" : "border-zinc-200"}`}
             >
               {isLive ? <span className="live-dot absolute left-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" /> : null}
               {[f.f1, f.f2].map((side) => (

@@ -1,4 +1,6 @@
 import { List, X } from "lucide-react";
+import SwipePager from "../components/SwipePager";
+import { warmFight } from "../warmFight";
 import Flag from "../components/Flag";
 import { isFightDay } from "../liveEvent";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -739,8 +741,21 @@ const MARKET_FEED_START = "2026-10-28";
 
 /** The matchup's sections, grouped by the question they answer. Arrow keys move
  *  between tabs the way a native tab control does. */
-function MatchupTabs({ tabs, current, live, onSelect }: { tabs: MatchupTab[]; current: MatchupTab; live: boolean; onSelect: (tab: MatchupTab) => void }) {
+function MatchupTabs({ tabs, current, live, onSelect, preview }: { preview: boolean; tabs: MatchupTab[]; current: MatchupTab; live: boolean; onSelect: (tab: MatchupTab) => void }) {
   const refs = useRef(new Map<MatchupTab, HTMLButtonElement>());
+  const tabList = useRef<HTMLDivElement>(null);
+  const tabKeys = tabs.join(",");
+  useEffect(() => {
+    const list = tabList.current!;
+    // An overflow container can take horizontal gestures even when all
+    // tabs fit. Only reserve them for the strip when it can actually scroll.
+    const observer = new ResizeObserver(() => {
+      list.style.touchAction = list.scrollWidth > list.clientWidth ? "auto" : "pan-y pinch-zoom";
+    });
+    observer.observe(list);
+    for (const tab of list.children) observer.observe(tab);
+    return () => observer.disconnect();
+  }, [tabKeys]);
   const move = (event: React.KeyboardEvent, index: number) => {
     const next = event.key === "ArrowRight" ? index + 1 : event.key === "ArrowLeft" ? index - 1
       : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : null;
@@ -751,14 +766,14 @@ function MatchupTabs({ tabs, current, live, onSelect }: { tabs: MatchupTab[]; cu
     refs.current.get(tab)?.focus();
   };
   return (
-    <div role="tablist" aria-label="Matchup sections" className={`${segmentedGroup} w-full`}>
+    <div ref={tabList} role="tablist" aria-label="Matchup sections" className={`${segmentedGroup} scrollbar-none w-full overflow-x-auto overscroll-x-contain`}>
       {tabs.map((tab, index) => (
         <button
           key={tab}
           ref={(node) => { if (node) refs.current.set(tab, node); else refs.current.delete(tab); }}
           type="button"
           role="tab"
-          id={`matchup-tab-${tab}`}
+          id={preview ? undefined : `matchup-tab-${tab}`}
           aria-selected={tab === current}
           aria-controls="matchup-tabpanel"
           tabIndex={tab === current ? 0 : -1}
@@ -774,15 +789,133 @@ function MatchupTabs({ tabs, current, live, onSelect }: { tabs: MatchupTab[]; cu
 }
 
 /** Matchup view rendered inside the events layout: card rail + detail + close. */
-export default function FightView({ fightId, eventIdHint }: { fightId: string; eventIdHint?: string | null }) {
+export default function FightView({ fightId, fight, failed, eventIdHint }: {
+  fightId: string;
+  fight: Matchup | null;
+  failed: boolean;
+  eventIdHint: string | null;
+}) {
+  const eventId = fight?.event.id ?? eventIdHint;
   const { settings } = useSettings();
-  // The phone's Advanced toggle is never saved: each matchup opens closed.
+  const navigate = useNavigate();
+  const location = useLocation();
+  const eventReturnDepth = location.state != null
+    && typeof location.state === "object"
+    && "eventReturnDepth" in location.state
+    && typeof location.state.eventReturnDepth === "number"
+    && location.state.eventReturnDepth > 0
+    ? location.state.eventReturnDepth
+    : null;
+  // Replacing the tab query keeps the same vertical position within a bout.
+  const detailScroll = useRouteScrollRestoration<HTMLDivElement>("fight:detail", Boolean(fight), fightId);
+  const tabAnchor = useTabBarAnchor(fightId, location.search);
+  const toTop = () => { tabAnchor.release(); detailScroll.current?.scrollTo({ top: 0 }); };
+  const { data: cardEvent } = useApi<EventDetail>(eventId ? withRanking(`/api/events/${eventId}`, settings.rankingSource) : null,
+    data => data?.refreshing ? 5_000 : isFightDay(data?.date) ? 15_000 : data?.status === "past" && !data.results_pending ? 0 : 5 * 60_000);
+  const closeFight = useCallback(() => {
+    if (eventReturnDepth) navigate(-eventReturnDepth);
+    else if (eventId) navigate(`/events/${eventId}`);
+    else navigate(-1);
+  }, [eventId, eventReturnDepth, navigate]);
+
+  // Escape closes the matchup back to its event card (browser-back while the
+  // matchup is still loading and the event isn't known yet).
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      // A dialog closes itself first, and a field being typed in keeps its Escape.
+      if (document.querySelector("dialog[open]")) return;
+      if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable='true']")) return;
+      closeFight();
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [closeFight]);
+
+  // The arrow keys walk the card the same way the Prev/Next links do: Next
+  // moves up toward the main event.
+  const cardFights = cardEvent && cardEvent.id === eventId ? cardEvent.fights : [];
+  const cardAt = cardFights.findIndex((entry) => entry.id === fightId);
+  const step = (target?: EventFight) => target && eventId ? {
+    id: target.id,
+    warm: () => warmFight(target, settings.rankingSource),
+    go: (scrollTop = true) => navigate(
+      { pathname: `/fights/${target.id}`, search: cardFightSearch(location.search) },
+      { state: { eventId, scrollTop, ...(eventReturnDepth ? { eventReturnDepth: eventReturnDepth + 1 } : {}) } },
+    ),
+  } : null;
+  const prev = step(cardAt >= 0 ? cardFights[cardAt + 1] : undefined);
+  const next = step(cardAt > 0 ? cardFights[cardAt - 1] : undefined);
+  useShortcutNav(cardEvent && cardAt >= 0 ? {
+    context: `fights on ${cardEvent.name}`,
+    prevLabel: "previous fight, toward the opener",
+    nextLabel: "next fight, toward the main event",
+    prev: prev ? () => prev.go(false) : null,
+    next: next ? () => next.go(false) : null,
+  } : null);
+
+  const navigation = (dock = false) => {
+    if (!eventId) return null;
+    const search = cardFightSearch(location.search);
+    return (
+      <CardNavigation label="Card navigation" dock={dock}
+        previous={<FightStepLink fight={cardAt >= 0 ? cardFights[cardAt + 1] ?? null : null} direction="prev" eventId={eventId} returnDepth={eventReturnDepth} search={search} className={NAV_STEP} />}
+        center={<button type="button" onClick={closeFight} aria-keyshortcuts="Escape"
+          className={`${NAV_STEP} text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950`}>
+          <List className="h-3.5 w-3.5" aria-hidden="true" />Card
+        </button>}
+        next={<FightStepLink fight={cardAt > 0 ? cardFights[cardAt - 1] : null} direction="next" eventId={eventId} returnDepth={eventReturnDepth} search={search} className={NAV_STEP} />}
+      />
+    );
+  };
+  // The event stays in the same vertical scroll region as the matchup,
+  // but only the bout-specific content moves horizontally.
+  const event = fight?.event ?? cardEvent;
+  const header = event && (
+    <>
+      {navigation()}
+      <section className={`shrink-0 overflow-hidden ${shell}`}>
+        <CardEventTitle name={event.name} date={event.date} location={event.location}
+          locationSlug={event.location_slug} venue={event.venue}>
+          {fight?.status === "pending" ? <span role="status" className="text-xs text-zinc-500">Result pending</span> : null}
+          {fight?.potential || cardEvent?.potential ? <span className="text-xs text-zinc-500">Unconfirmed fight</span> : null}
+          {isFightDay(event.date) && failed && fight ? <span role="status" className="text-xs text-zinc-500">Connection interrupted; retrying…</span> : null}
+        </CardEventTitle>
+      </section>
+      <FightStrip key={event.id} eventId={event.id} currentId={fightId} returnDepth={eventReturnDepth}
+        className="shrink-0 sm:hidden" onReselect={toTop} />
+    </>
+  );
+  const pane = (id: string, preview = false) => (
+    <FightPane fightId={id} closeFight={closeFight} preview={preview} keepTab={tabAnchor.keep} />
+  );
+  return (
+    <div className="flex h-full min-h-0 gap-3">
+      {eventId ? <FightRail eventId={eventId} currentId={fightId} returnDepth={eventReturnDepth}
+        onReselect={toTop} /> : <FightRailSkeleton />}
+      <div ref={detailScroll} className="page-scroll h-full min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+        <SwipePager id={fightId} prev={prev} next={next} header={header} renderPreview={id => pane(id, true)}>
+          {pane(fightId)}
+        </SwipePager>
+      </div>
+      {navigation(true)}
+    </div>
+  );
+}
+
+function FightPane({ fightId, closeFight, preview, keepTab }: {
+  fightId: string;
+  closeFight: () => void;
+  preview: boolean;
+  keepTab: (element: HTMLElement) => void;
+}) {
+  const { settings } = useSettings();
   const navigate = useNavigate();
   const location = useLocation();
   const previousFight = useRef<Matchup | null>(null);
   const [failedPortraits, setFailedPortraits] = useState<string[]>([]);
   const { data: loadedFight, loading, error, notFound, retry } = useApi<Matchup>(withRanking(`/api/fights/${fightId}`, settings.rankingSource),
-    data => data?.refreshing ? 5_000 : isFightDay(data?.event.date) ? 15_000 : data?.status === "past" ? 0 : 5 * 60_000);
+    preview ? 0 : data => data?.refreshing ? 5_000 : isFightDay(data?.event.date) ? 15_000 : data?.status === "past" ? 0 : 5 * 60_000);
   // A finished bout is drawn once its fans' card and picks are in too (the
   // card warms them with the matchup): drawn before them, the scorecard grid
   // grew a column and the tab bar a tab a moment later. The previous matchup
@@ -807,29 +940,13 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
   const { data: predictions, error: predictionError } = useApi<PredictionSummary>(
     fight?.status === "past" && fight.prediction_available !== false ? `/api/fights/${fight.id}/predictions` : null,
   );
-  const eventReturnDepth = location.state != null
-    && typeof location.state === "object"
-    && "eventReturnDepth" in location.state
-    && typeof location.state.eventReturnDepth === "number"
-    && location.state.eventReturnDepth > 0
-    ? location.state.eventReturnDepth
-    : null;
-  // Scoped to the fight, not the history entry: switching tabs replaces the
-  // URL's `?tab=` search param, which mints a new location key and would
-  // otherwise read as a brand-new page and reset the scroll to the top.
-  const detailScroll = useRouteScrollRestoration<HTMLDivElement>("fight:detail", Boolean(fight), fightId);
-  // Switching tabs keeps the tab bar where the reader had it.
   const tabBar = useRef<HTMLDivElement>(null);
-  const tabAnchor = useTabBarAnchor(fightId, location.search);
-  const toTop = () => { tabAnchor.release(); detailScroll.current?.scrollTo({ top: 0 }); };
-  const eventId = loadedFight?.event.id ?? eventIdHint ?? previousFight.current?.event.id;
-  const { data: cardEvent } = useApi<EventDetail>(eventId ? withRanking(`/api/events/${eventId}`, settings.rankingSource) : null,
-    data => data?.refreshing ? 5_000 : isFightDay(data?.date) ? 15_000 : data?.status === "past" && !data.results_pending ? 0 : 5 * 60_000);
   const matchupTitle = loadedFight ? `${loadedFight.f1.name} vs ${loadedFight.f2.name}` : "UFC Matchup";
   const matchupDescription = loadedFight
     ? `${loadedFight.f1.name} vs ${loadedFight.f2.name} at ${loadedFight.event.name}: ${loadedFight.weight_class} odds, tale of the tape, fighter statistics${loadedFight.status === "past" ? " and result" : ""}.`
     : "Compare UFC matchup odds, fighter statistics and tale of the tape.";
   useSeo({
+    enabled: !preview,
     title: matchupTitle,
     description: matchupDescription,
     path: `/fights/${fightId}`,
@@ -859,58 +976,12 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
       : undefined,
   });
 
-  const closeFight = useCallback(() => {
-    if (eventReturnDepth) navigate(-eventReturnDepth);
-    else if (eventId) navigate(`/events/${eventId}`);
-    else navigate(-1);
-  }, [eventId, eventReturnDepth, navigate]);
-
-  // Escape closes the matchup back to its event card (browser-back while the
-  // matchup is still loading and the event isn't known yet).
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      // A dialog closes itself first, and a field being typed in keeps its Escape.
-      if (document.querySelector("dialog[open]")) return;
-      if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable='true']")) return;
-      closeFight();
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [closeFight]);
-
-  // The arrow keys walk the card the same way the Prev/Next links do: Next
-  // moves up toward the main event.
-  const cardFights = cardEvent && cardEvent.id === eventId ? cardEvent.fights : [];
-  const cardAt = cardFights.findIndex((entry) => entry.id === fightId);
-  const stepTo = (target: EventFight | undefined) => target && eventId ? () => navigate(
-    { pathname: `/fights/${target.id}`, search: cardFightSearch(location.search) },
-    { state: { eventId, ...(eventReturnDepth ? { eventReturnDepth: eventReturnDepth + 1 } : {}) } },
-  ) : null;
-  useShortcutNav(cardEvent && cardAt >= 0 ? {
-    context: `fights on ${cardEvent.name}`,
-    prevLabel: "previous fight, toward the opener",
-    nextLabel: "next fight, toward the main event",
-    prev: stepTo(cardFights[cardAt + 1]),
-    next: stepTo(cardAt > 0 ? cardFights[cardAt - 1] : undefined),
-  } : null);
-
-  if ((loading || waitingForExtras) && !fight) {
-    return (
-      <div className="flex h-full min-h-0 gap-3">
-        {eventId ? <FightRail eventId={eventId} currentId={fightId} returnDepth={eventReturnDepth} /> : <FightRailSkeleton />}
-        <MatchupSkeleton />
-      </div>
-    );
-  }
+  if ((loading || waitingForExtras) && !fight) return <MatchupSkeleton />;
   if (!fight) {
     return (
-      <div className="flex h-full min-h-0 gap-3">
-        {eventId ? <FightRail eventId={eventId} currentId={fightId} returnDepth={eventReturnDepth} /> : null}
-        <div className={`flex min-w-0 flex-1 items-center justify-center ${shell}`}>
-          <div className="text-sm text-zinc-400">
-            {notFound ? "Matchup no longer available." : <button type="button" onClick={retry}>Couldn’t load matchup · Retry</button>}
-          </div>
+      <div className={`flex h-full min-w-0 items-center justify-center ${shell}`}>
+        <div className="text-sm text-zinc-400">
+          {notFound ? "Matchup no longer available." : <button type="button" onClick={retry}>Couldn’t load matchup · Retry</button>}
         </div>
       </div>
     );
@@ -933,14 +1004,6 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
   const referee = fight.detail?.methodInfo?.["Referee"];
   const labelled = Boolean(fight.weight_class || fight.scheduled_rounds || beltOf(fight));
   const changingMatchup = !ready && fight.id !== fightId;
-  const orderedFights = cardEvent?.id === fight.event.id ? cardEvent.fights : [];
-  const fightIndex = orderedFights.findIndex((entry) => entry.id === fightId);
-  // Card rows run main event first. Next moves up that list toward the main
-  // event; Prev moves down toward the opening bout.
-  const previous = fightIndex >= 0 ? orderedFights[fightIndex + 1] ?? null : null;
-  const next = fightIndex > 0 ? orderedFights[fightIndex - 1] : null;
-  const navSearch = cardFightSearch(location.search);
-
   // Only tabs with something in them; a finished or live bout opens on what
   // happened, an upcoming one on the matchup. The choice lives in the URL.
   const requestedTab = new URLSearchParams(location.search).get("tab");
@@ -960,26 +1023,19 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
   const tab = tabs.find((candidate) => candidate === (requestedTab === "market" ? "odds" : requestedTab)) ?? tabs[0];
   // Only the tab panel below should change; the tab bar holds its place.
   const selectTab = (next: MatchupTab) => {
-    if (tabBar.current) tabAnchor.keep(tabBar.current);
+    if (tabBar.current) keepTab(tabBar.current);
     navigate({ search: `?tab=${next}` }, { replace: true, state: location.state });
   };
 
   // Keys differ across the tab panel: React keeps stale copies of siblings that
   // share one, which stacked the community scorecard on a finished bout.
-  const market = !fight.potential && fight.event.date >= MARKET_FEED_START
+  const market = !preview && !fight.potential && fight.event.date >= MARKET_FEED_START
     ? <PolymarketPanel key={`market-${fight.id}`} fightId={fight.id} compact past={!live} /> : null;
 
-  const cardSteps = {
-    previous: <FightStepLink fight={previous} direction="prev" eventId={fight.event.id} returnDepth={eventReturnDepth} search={navSearch} className={NAV_STEP} />,
-    // Card closes the matchup; a phone has no other ✕.
-    center: <button type="button" onClick={closeFight} aria-keyshortcuts="Escape"
-      className={`${NAV_STEP} text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950`}>
-      <List className="h-3.5 w-3.5" aria-hidden="true" />Card
-    </button>,
-    next: <FightStepLink fight={next} direction="next" eventId={fight.event.id} returnDepth={eventReturnDepth} search={navSearch} className={NAV_STEP} />,
-  };
-  const detailPane = (
-      <div className="relative h-full min-h-0 min-w-0 flex-1">
+  // Keep the incoming portraits in view even when the reader is deep
+  // in the current bout, without adding height to its scroll region.
+  return (
+      <div className={preview ? "sticky top-0 h-0" : "relative"}>
         {changingMatchup ? (
           <div className="appear-late absolute inset-0 z-30 flex cursor-wait items-start justify-center bg-zinc-100/50 pt-6 backdrop-blur-[1px]">
             <span className="rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-500 shadow-sm">
@@ -987,29 +1043,8 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
             </span>
           </div>
         ) : null}
-        <div ref={detailScroll} inert={changingMatchup} className="page-scroll h-full overflow-y-auto pr-2 [scrollbar-gutter:stable]" aria-busy={changingMatchup}>
-          <div className="@container flex min-h-full w-full flex-col gap-2 pb-[calc(env(safe-area-inset-bottom)+3.25rem)] sm:gap-3 sm:pb-8">
-            {/* The steps along the card head it; a phone keeps them at the bottom. */}
-            <CardNavigation label="Card navigation"
-              previous={cardSteps.previous} center={cardSteps.center} next={cardSteps.next} />
-            <div className="flex shrink-0 flex-col gap-2 sm:gap-3">
-            <section className={`overflow-hidden ${shell}`}>
-              <CardEventTitle
-                name={fight.event.name}
-                date={fight.event.date}
-                location={fight.event.location}
-                locationSlug={fight.event.location_slug}
-                venue={fight.event.venue}
-              >
-                {fight.status === "pending" ? <span role="status" className="text-xs text-zinc-500">Result pending</span> : null}
-                {fight.potential ? <span className="text-xs text-zinc-500">Unconfirmed fight</span> : null}
-                {isFightDay(fight.event.date) && error && !changingMatchup ? <span role="status" className="text-xs text-zinc-500">Connection interrupted; retrying…</span> : null}
-              </CardEventTitle>
-            </section>
-            {/* A phone browses the card from a row of bouts under its name. */}
-            <FightStrip eventId={fight.event.id} currentId={fightId} returnDepth={eventReturnDepth} className="sm:hidden"
-              onReselect={toTop} />
-
+        <div inert={changingMatchup} aria-busy={changingMatchup}
+            className="flex w-full flex-col gap-2 pb-[calc(env(safe-area-inset-bottom)+3.25rem)] sm:gap-3 sm:pb-8">
             <section data-photo-view={bigPortraits ? "full" : "face"} className={`matchup-top-card matchup-overview @container relative overflow-hidden ${shell}`}>
               <button type="button" onClick={closeFight} aria-label="Close matchup and return to card" title="Close matchup (Esc)" aria-keyshortcuts="Escape"
                 className={`absolute right-2 top-2 z-10 max-sm:hidden ${CLOSE_BUTTON}`}>
@@ -1062,7 +1097,7 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
                       ? settings.predictionMarket === "kalshi"
                         // Kalshi is read up to the bell: no pill once the bout is on.
                         ? fight.in_progress ? null : <KalshiTeaser fightId={fight.id} kalshi={fight.odds?.kalshi} f1Name={fight.f1.name} f2Name={fight.f2.name} />
-                        : <MarketTeaser fightId={fight.id} eventId={fight.event.id} /> : null}
+                        : <MarketTeaser active={!preview} fightId={fight.id} eventId={fight.event.id} /> : null}
                   </div>
                   <div className="matchup-corner col-start-3 min-w-0">
                     <FighterHero side={fight.f2} align="right" bonuses={fight.bonuses} result={result} portrait={portraitOf(fight.f2)} onPortraitError={portraitUnavailable(fight.f2)} past={fight.status === "past"} />
@@ -1080,21 +1115,20 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
 
               </div>
             </section>
-            </div>
 
             {tabs.length > 1 ? (
               // The same segmented control the sidebar filters use, on the
               // same white panel it sits on there.
               <div ref={tabBar} className={`${shell} p-1.5`}>
-                <MatchupTabs tabs={tabs} current={tab} live={live} onSelect={selectTab} />
+                <MatchupTabs preview={preview} tabs={tabs} current={tab} live={live} onSelect={selectTab} />
               </div>
             ) : null}
 
-            <div id="matchup-tabpanel" role={tabs.length > 1 ? "tabpanel" : undefined} aria-labelledby={tabs.length > 1 ? `matchup-tab-${tab}` : undefined} className="flex flex-col gap-2 sm:gap-3">
+            <div id={preview ? undefined : "matchup-tabpanel"} role={tabs.length > 1 ? "tabpanel" : undefined} aria-labelledby={tabs.length > 1 ? `matchup-tab-${tab}` : undefined} className="flex flex-col gap-2 sm:gap-3">
               {tab === "fight" ? <>
                 {live ? market : null}
                 <Scorecards fight={fight} />
-                {!detail?.judges?.length ? <FightScoring key={fight.id} fight={fight} communityOnly /> : null}
+                {!detail?.judges?.length ? <FightScoring key={fight.id} fight={fight} communityOnly preview={preview} /> : null}
                 {hasStats ? <FightStatistics fight={fight} live={live} /> : fight.in_progress ? (
                   <div className={`${shell} flex items-center justify-center gap-2 px-5 py-10 text-sm text-zinc-500`} role="status">
                     <span className="live-dot h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
@@ -1116,26 +1150,23 @@ export default function FightView({ fightId, eventIdHint }: { fightId: string; e
                     <MatchupContext fight={fight} />
                   </div>
                 </section>
-                <RecentForm fight={fight} />
-                <CareerProfile fight={fight} />
-                <Meetings fight={fight} />
-                <CommonOpponents fight={fight} />
+                {!preview ? <>
+                  <RecentForm fight={fight} />
+                  <CareerProfile fight={fight} />
+                  <Meetings fight={fight} />
+                  <CommonOpponents fight={fight} />
+                </> : null}
               </> : null}
-              <FightOdds key={`odds-${fight.id}`} fight={fight} active={tab === "odds"} />
-              {tab === "score" ? <FightScoring key={`score-${fight.id}`} fight={fight} /> : null}
-              {tab === "predict" ? <FightPredictions key={`predict-${fight.id}`} fight={fight} /> : null}
-              {tab === "discussion" ? (
-                <FightDiscussion key={`discussion-${fight.id}`} fightId={fight.id} />
-              ) : null}
+              {!preview ? <>
+                <FightOdds key={`odds-${fight.id}`} fight={fight} active={tab === "odds"} />
+                {tab === "score" ? <FightScoring key={`score-${fight.id}`} fight={fight} /> : null}
+                {tab === "predict" ? <FightPredictions key={`predict-${fight.id}`} fight={fight} /> : null}
+                {tab === "discussion" ? (
+                  <FightDiscussion key={`discussion-${fight.id}`} fightId={fight.id} />
+                ) : null}
+              </> : null}
             </div>
-          </div>
         </div>
       </div>
-  );
-  return (
-    <div className="flex h-full min-h-0 gap-3">
-      <FightRail eventId={eventId ?? fight.event.id} currentId={fightId} returnDepth={eventReturnDepth} onReselect={toTop} />
-      {detailPane}
-    </div>
   );
 }
