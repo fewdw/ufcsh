@@ -7,9 +7,8 @@ const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** Each source the site reads, when it last answered, and how often the
  *  scheduler (`sync.ts` `tick`) means to read it. A stamp is written only
  *  after a read succeeds, never when one is merely tried, so a source that
- *  keeps failing turns late here. FightOdds.io is left out: its firewall has
- *  blocked us since 2026-11-17 and nothing depends on it any more (odds and
- *  potential matchups come from any source, measured by what was stored). */
+ *  keeps failing turns late here. Optional odds feeds report refusals
+ *  separately. Their absence only raises a warning if prices go missing. */
 const meta = (key: string) => () => Number(getMeta(key)) || null;
 const ufcStatsRefused = () => !!getMeta(UFCSTATS_REFUSED);
 /** `down`: the site refuses every request (MMA Decisions since 2026-10-23).
@@ -40,28 +39,26 @@ const SOURCES: { name: string; at: () => number | null; every: number; down?: ()
   { name: "Athlete photo directory", at: meta("athlete_dir_synced_at"), every: 7 * DAY },
 ];
 
-/** Odds come from whichever source answers (FightOdds.io every few minutes,
- *  BestFightOdds every one to six hours), so their freshness is the newest
- *  price stored for the next card in fight week, not one source's last read:
- *  a source that "reads" but stores nothing (BestFightOdds' markup change,
- *  October 2026) shows late, and so does a card that has no prices at all.
- *  With no card within a week, nothing is due. */
-const ODDS_EVERY = 3 * HOUR;
-export function comingOddsFreshness(now = Date.now()): Record<"odds" | "props", { at: number | null; late: boolean }> {
+/** Refresh the books throughout fight week, independently of the longer
+ * scheduler pass. Exchanges have their own status and cannot refresh this. */
+export const FIGHT_WEEK_ODDS_MS = 5 * MINUTE;
+export const FIGHT_WEEK_ODDS_TTL = 3 * FIGHT_WEEK_ODDS_MS + MINUTE;
+
+export function comingOddsFreshness(now = Date.now()) {
   const today = new Date(now).toISOString().slice(0, 10);
-  // Bouts already decided are priced no more; a card with none left isn't due.
   const undecided = "f.f1_outcome IS NULL AND f.f2_outcome IS NULL";
-  const card = db.prepare(`SELECT e.id, e.date FROM events e WHERE e.complete = 0 AND e.date BETWEEN date(?, '-1 day') AND date(?, '+7 days')
-    AND EXISTS (SELECT 1 FROM fights f WHERE f.event_id = e.id AND ${undecided}) ORDER BY e.date LIMIT 1`).get(today, today) as { id: string; date: string } | undefined;
-  // Books post lines a week or more out, props only in the last few days.
+  const card = db.prepare(`SELECT e.id, e.date FROM events e WHERE e.complete = 0 AND e.date >= date(?, '-1 day')
+    AND EXISTS (SELECT 1 FROM fights f WHERE f.event_id = e.id AND ${undecided}) ORDER BY e.date LIMIT 1`).get(today) as { id: string; date: string } | undefined;
+
+  // Show early prices too. Books generally post lines a week out and props
+  // only in the last few days, so missing prices are only late from then on.
   const measure = (table: "odds" | "method_odds", dueDays: number) => {
-    if (!card || card.date > new Date(now + dueDays * DAY).toISOString().slice(0, 10)) return { at: null, late: false };
-    // Kalshi stands in for a book every five minutes; only a book's price
-    // shows the books are still being read.
-    const at = (db.prepare(`SELECT max(x.fetched_at) AS at FROM fights f JOIN ${table} x ON x.fight_id = f.id
-      WHERE f.event_id = ? AND ${undecided} AND COALESCE(x.source_url, '') NOT LIKE 'https://kalshi.com/%'`)
-      .get(card.id) as { at: number | null }).at ?? null;
-    return { at, late: at == null || now - at > 3 * ODDS_EVERY + MINUTE };
+    const due = !!card && card.date <= new Date(now + dueDays * DAY).toISOString().slice(0, 10);
+    const at = card ? (db.prepare(`SELECT max(x.fetched_at) AS at FROM fights f JOIN ${table} x ON x.fight_id = f.id
+      WHERE f.event_id = ? AND ${undecided} AND COALESCE(x.source_url, '') NOT LIKE 'https://kalshi.com/%'
+      ${table === "odds" ? "AND x.f1_close IS NOT NULL AND x.f2_close IS NOT NULL" : ""}`)
+      .get(card.id) as { at: number | null }).at : null;
+    return { at, due, late: due && (at == null || now - at > FIGHT_WEEK_ODDS_TTL) };
   };
   return { odds: measure("odds", 7), props: measure("method_odds", 3) };
 }
@@ -152,6 +149,19 @@ export function outageReport(name: string, err: unknown, now = Date.now(), answe
 /** "live_stats 4f0f…" and "upcoming_event UFC 320" are one kind of job each. */
 const jobKind = (job: string) => job.split(" ")[0];
 
+/** An alternate board being blocked matters even when the books are
+ * covered. Only show a refusal the worker actually received. In particular,
+ * FightOdds.io also returns 403 for an obsolete query. */
+function refusedBoards() {
+  return [["FightOdds.io", "fightodds"], ["BestFightOdds future board", "potential_bestfightodds"]].flatMap(([name, key]) => {
+    const error = getMeta(`${key}_error`) ?? "";
+    const reason = /HTTP 429\b/.test(error) ? "rate limited"
+      : /Cloudflare blocked this server|browser check/.test(error) ? "blocked" : null;
+    if (!reason) return [];
+    return [{ name: `${name} · ${reason}`, at: meta(`${key}_read_at`)(), everyMs: 5 * MINUTE, late: false, down: true }];
+  });
+}
+
 /** How current each source is, and what has failed lately. */
 export function syncStatus(now = Date.now()) {
   const errors = savedErrors();
@@ -175,8 +185,9 @@ export function syncStatus(now = Date.now()) {
         // Three missed refreshes is late; a source never recorded is unknown.
         return { name: source.name, at, everyMs: source.every, late: at != null && now - at > 3 * source.every + MINUTE };
       }),
-      { name: "Odds (next card)", everyMs: ODDS_EVERY, ...odds.odds },
-      { name: "Props (next card)", everyMs: ODDS_EVERY, ...odds.props },
+      ...refusedBoards(),
+      { name: "Odds (next card)", everyMs: FIGHT_WEEK_ODDS_MS, ...odds.odds },
+      { name: "Props (next card)", everyMs: FIGHT_WEEK_ODDS_MS, ...odds.props },
     ],
     errors: errors.slice(0, 30),
     errorsLastDay: lastDay.length,

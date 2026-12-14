@@ -1,4 +1,5 @@
 import test from "node:test";
+import { mockFetch } from "./mock-fetch.ts";
 import assert from "node:assert/strict";
 import { dataRevision, db } from "./db.ts";
 import { resolvePublicApi } from "./api.ts";
@@ -25,7 +26,7 @@ test("a career refresh that finds the history unchanged leaves it, and the data 
     <td><a href="/events/${event}-123">${event.replace("-", " ")}</a><span class="sub_line">${date}</span></td>
     <td><b>Decision (Unanimous)</b></td><td>3</td><td>5:00</td></tr>`;
   let history = row("win", "Example-Opponent", "UFC-Test", "Jan / 01 / 2020") + row("win", "Regional-Foe", "Cage-Show", "Jan / 01 / 2019");
-  t.mock.method(globalThis, "fetch", async () => new Response(`
+  mockFetch(t, async () => new Response(`
     <div class="fighter-title"><span class="fn">Example Fighter</span></div>
     <div class="module fight_history"><table class="fighter">${history}</table></div>`, { status: 200 }));
   const bouts = () => db.prepare("SELECT rowid, opponent_name FROM career_bouts WHERE fighter_id = ? ORDER BY source_order").all(fighterId);
@@ -59,7 +60,7 @@ test("an opponent matched to a directory entry with no profile links out to Sher
     VALUES (?, ?, ?, 'Linked Fighter', 'Some Opponent', 'win', 'loss', 'U-DEC', '3', '5:00')`).run(fightId, eventId, fighterId);
   db.prepare(`INSERT INTO career_profiles (fighter_id, source, status, source_url)
     VALUES (?, 'sherdog', 'verified', 'https://www.sherdog.com/fighter/Linked-Fighter-987654322')`).run(fighterId);
-  t.mock.method(globalThis, "fetch", async () => new Response(`
+  mockFetch(t, async () => new Response(`
     <div class="fighter-title"><span class="fn">Linked Fighter</span></div>
     <div class="module fight_history"><table class="fighter">
       <tr><td>win</td><td><a href="/fighter/Some-Opponent-123">Some Opponent</a></td>
@@ -99,7 +100,7 @@ test("a verified opponent's booking can resolve an omitted middle name only with
   db.prepare("INSERT INTO events (id, name, date, complete) VALUES (?, 'UFC Test', '2030-01-01', 0)").run(event);
   db.prepare("INSERT INTO fights (id, event_id, f1_id, f1_name, f2_id, f2_name) VALUES (?, ?, ?, 'Alex Lee Green', ?, 'Test Rival')").run(fight, event, fighter, opponent);
   db.prepare("INSERT INTO career_profiles (fighter_id, source, status, source_url) VALUES (?, 'sherdog', 'verified', 'https://www.sherdog.com/fighter/Test-Rival-123')").run(opponent);
-  t.mock.method(globalThis, "fetch", async (url: string) => {
+  mockFetch(t, async (url: string) => {
     if (url.includes("/search/")) return Response.json({ error: "search unavailable" });
     if (url.endsWith("Test-Rival-123")) return new Response(`<div class="fight_card_preview">
       <div class="fighter"><h3><a href="/fighter/Alex-Green-456">Alex Green</a></h3></div></div>`);

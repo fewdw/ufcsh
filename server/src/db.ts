@@ -516,8 +516,9 @@ for (const alter of [
 ]) {
   try {
     db.exec(alter);
-  } catch {
-    // column already exists
+  } catch (error) {
+    // A repeat startup is normal. A failed migration must block readiness.
+    if (!(error instanceof Error && error.message.startsWith("duplicate column name: "))) throw error;
   }
 }
 

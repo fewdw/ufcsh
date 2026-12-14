@@ -69,9 +69,10 @@ function hostState(host: string): HostState {
   return s;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
+// Tests with fixture responses can replace only the network delays.
+export const httpTiming = {
+  sleep(ms: number): Promise<void> { return new Promise(resolve => setTimeout(resolve, ms)); },
+};
 
 async function rateLimitError(state: HostState, res: Response, url: string): Promise<HttpRateLimitError> {
   const now = Date.now();
@@ -221,7 +222,7 @@ function throttled<T>(url: string, retries: number, run: (state: HostState) => P
     // would hold sync jobs open for minutes (or hours) just to retry a host.
     if (state.rateLimit && Date.now() < state.rateLimit.retryAt) throw state.rateLimit;
     const wait = state.lastAt + gap - Date.now();
-    if (wait > 0) await sleep(wait);
+    if (wait > 0) await httpTiming.sleep(wait);
     let lastError: unknown;
     for (let attempt = 0; attempt <= retries; attempt++) {
       state.lastAt = Date.now();
@@ -234,7 +235,7 @@ function throttled<T>(url: string, retries: number, run: (state: HostState) => P
         lastError = err;
         if (attempt < retries) {
           log(`retrying (${attempt + 1}/${retries})`, url, String(err));
-          await sleep(1500 * (attempt + 1));
+          await httpTiming.sleep(1500 * (attempt + 1));
         }
       }
     }

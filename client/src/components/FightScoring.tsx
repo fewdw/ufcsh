@@ -18,8 +18,8 @@ import { lastName } from "../format";
  *
  *  Blind scoring, automatic and only while a bout is live: the round being
  *  fought is hidden from everyone (the server leaves it out) until it ends. */
-export default function FightScoring({ fight, communityOnly = false }: { fight: Matchup; communityOnly?: boolean }) {
-  const { data, error, retry } = useApi<ScoreSummary>(`/api/fights/${fight.id}/scores`, 5_000);
+export default function FightScoring({ fight, communityOnly = false, preview = false }: { fight: Matchup; communityOnly?: boolean; preview?: boolean }) {
+  const { data, error, retry } = useApi<ScoreSummary>(`/api/fights/${fight.id}/scores`, preview ? 0 : 5_000);
   // Result includes existing community scores and Live holds the card ready for
   // them, while Score keeps the full loading/error state and the controls for
   // creating a card.

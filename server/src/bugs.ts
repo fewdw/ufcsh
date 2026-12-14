@@ -2491,10 +2491,10 @@ function potentialMatchupGaps(): BugCheck {
 }
 
 /** FightOdds.io prices upcoming bouts every five minutes. Unread for half an
- *  hour, lines fall back to BestFightOdds' slower pass: the app's API moved,
+ *  hour, BestFightOdds still prices the card: the app's API moved,
  *  rebuilt the queries it accepts, started asking for its bot check, or its
  *  Cloudflare blocked this server (since 2026-11-17). While the next card's
- *  prices stay fresh it's a minor loss of pace, not missing odds. */
+ *  prices stay fresh the loss of this source is minor. */
 function fightOddsUnread(): BugCheck {
   const readAt = Number(getMeta("fightodds_read_at")) || null;
   const coming = comingOddsFreshness();
@@ -2511,7 +2511,7 @@ function fightOddsUnread(): BugCheck {
     id: "odds-fightodds-unread",
     group: "Odds",
     label: "FightOdds.io not read",
-    description: "Upcoming moneylines come from FightOdds.io's event boards every five minutes, matched by UFCStats id; BestFightOdds fills anything they miss every few hours, and its props every hour while FightOdds.io's have stopped. While FightOdds.io is unread, lines only move at BestFightOdds' pace and its cancelled-bout boards wait (UFCStats card drops and event articles still list cancellations). Minor while the next card in fight week has fresh lines and props from either source (Admin → Overview, Odds and Props (next card)). HTTP 429 means the host is rate limiting us: all requests in the worker pause until Retry-After (five minutes when omitted), then the next scheduled pass retries. \"Cloudflare blocked this server\" is a firewall rule against our address: the host is tried after an hour, then each block in a row doubles the wait up to a day; only FightOdds.io can lift it. \"Unknown query\" (HTTP 403) means FightOdds.io rebuilt its app: it only answers its app's own query texts, so copy the new ones into server/src/scrape/fightodds-queries.ts. Otherwise: a changed field, or the API now requiring its Cloudflare Turnstile token.",
+    description: "BestFightOdds reads each card's lines and props every five minutes in fight week. Fighter pages fill gaps. FightOdds.io also supplies moneylines every five minutes and props every thirty minutes, matched by UFCStats id. While it is unread, its cancelled-bout boards wait (UFCStats card drops and event articles still list cancellations). Minor while the next card in fight week has fresh lines and props from either source (Admin → Overview, Odds and Props (next card)). HTTP 429 means the host is rate limiting us: all requests in the worker pause until Retry-After (five minutes when omitted), then the next scheduled pass retries. \"Cloudflare blocked this server\" is a firewall rule against our address: the host is tried after an hour, then each block in a row doubles the wait up to a day; only FightOdds.io can lift it. \"Unknown query\" (HTTP 403) means FightOdds.io rebuilt its app: it only answers its app's own query texts, so copy the new ones into server/src/scrape/fightodds-queries.ts. Otherwise: a changed field, or the API now requiring its Cloudflare Turnstile token.",
     grade: covered ? "minor" : "must",
   }, items);
 }

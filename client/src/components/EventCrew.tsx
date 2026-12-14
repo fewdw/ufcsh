@@ -10,8 +10,8 @@ const CREW: [string, string[]][] = [
   ["Desk", ["desk_host", "desk_analysts"]], ["Weigh-in", ["weigh_in_host", "weigh_in_analysts"]],
 ];
 
-export default function EventCrew({ eventId }: { eventId: string }) {
-  const { data } = useApi<CrewData>(crewUrl(eventId), 5 * 60_000);
+export default function EventCrew({ eventId, preview }: { eventId: string; preview: boolean }) {
+  const { data } = useApi<CrewData>(crewUrl(eventId), preview ? 0 : 5 * 60_000);
   const broadcast = data?.broadcast;
   if (!broadcast) return null;
   // Narrow: labels in one column, names wrapping beside them. Wide: one centred, flowing line.

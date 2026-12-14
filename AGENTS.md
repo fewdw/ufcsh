@@ -13,6 +13,9 @@ small/large screens. Prefer the smallest maintainable solution.
 
 ## Tasks
 
+- When resuming or checking for overlap, run `./tools/status.sh` and check
+  matching PRs. Keep one owner for a change across threads. A closed PR alone
+  does not authorize deleting its worktree.
 - Every task gets its own branch and worktree: `./tools/new-task.sh feat/NAME`
   (`feat`, `bug`, `perf`, `chore`) creates `../ufcsh-wt/NAME` from fresh
   `origin/develop`. Work only there.
@@ -46,9 +49,14 @@ small/large screens. Prefer the smallest maintainable solution.
 - Run installs, TypeScript, builds, and the full server suite through
   `./tools/heavy.sh COMMAND ...`. Reuse passed checks while relevant code is
   unchanged. Don't add tests that merely repeat trivial implementation.
-- Available checks: client tests/lint/build; server `tsc --noEmit -p
-  server/tsconfig.json`; full server suite with `DATA_DIR=<private archive copy>`.
-  Never let tests write to a preview's data, a shared dev volume, or production.
+- After installing server dependencies, run `./tools/test-server.sh NAME.test.ts`
+  (paths under `server/src`, space-separated) or omit names for the full suite.
+  It uses the heavy slot and a disposable copy of the nightly seed. Never let
+  tests write to preview data, a shared dev volume, or production.
+- For schema changes, cover a second startup and old data in
+  `server/src/migrations.test.ts`. Both releases share SQLite during handover.
+- Other checks include client tests/lint/build and server `tsc --noEmit -p
+  server/tsconfig.json`.
 - Measure before optimizing; record results in `docs/performance.md`. Data that
   could break needs an admin Bugs category (`server/src/bugs.ts`) and a repair
   action where available.
@@ -67,15 +75,19 @@ small/large screens. Prefer the smallest maintainable solution.
   squash), waits for `deploy-production`, and fast-forwards `develop` to `main`.
   It is released only when the script reports `Done`; fix or rerun a failure
   rather than reporting the merge as done.
-- Both scripts stop with a reason (conflict, failed check, missing changelog).
-  Don't redo their steps by hand or re-verify what they already checked.
+- Merge and release share a lock. If interrupted after the release merge,
+  rerun `./tools/release.sh` to verify deployment and finish the fast-forward.
+  A cleanup warning after a task merge means preserve new work and inspect
+  `./tools/status.sh`. Don't repeat a successful merge or its checks.
 - A PR that already targets `main` (an urgent fix) is released the same way:
   changelog, CI, merge; then bring `develop` up to `main`.
 
 ## Finish
 
-- Commit, push, and open a **draft PR** to `develop` without asking. Report the
-  PR, the preview URL, and what was verified.
+- Commit, push (`git push -u origin HEAD` on first push), and open a **draft PR**
+  to `develop` without asking. Include the behavior changed, checks run, and
+  remaining risks so another thread can resume. Report the PR, the preview URL,
+  and what was verified.
 - Pushes run no CI. CI runs when a draft PR is marked ready, and on `main`. Before
   marking ready, confirm the PR `headRefOid` matches local `HEAD`. To check a new
   revision: `gh pr ready --undo` then `gh pr ready`.

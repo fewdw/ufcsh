@@ -21,7 +21,9 @@ export function useSeo({
   path,
   type = "website",
   structuredData,
+  enabled = true,
 }: {
+  enabled?: boolean;
   title?: string;
   description?: string;
   path?: string;
@@ -29,6 +31,7 @@ export function useSeo({
   structuredData?: Record<string, unknown>;
 }): void {
   useEffect(() => {
+    if (!enabled) return;
     const fullTitle = title ? `${title} | ${SITE_NAME}` : `UFC Data: Events, Odds, Stats & Rankings | ${SITE_NAME}`;
     const canonicalUrl = `${SITE_URL}${path ?? window.location.pathname}`;
 
@@ -59,5 +62,5 @@ export function useSeo({
     } else {
       existing?.remove();
     }
-  }, [description, path, structuredData, title, type]);
+  }, [description, enabled, path, structuredData, title, type]);
 }
