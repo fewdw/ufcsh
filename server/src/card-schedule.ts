@@ -1,4 +1,4 @@
-import type { CardSegment, ScrapedEventSchedule, ScrapedSegmentBout } from "./scrape/ufccom.ts";
+import type { CardSegment, ScrapedEventSchedule, ScrapedFeedBout, ScrapedSegmentBout } from "./scrape/ufccom.ts";
 import { firstLastName, normName } from "./util.ts";
 
 const DAY = 86_400_000;
@@ -89,6 +89,7 @@ export function sharesBout(
 export function boutsOffFeed<T extends { f1_name: string; f2_name: string }>(fights: T[], feed: { f1: string; f2: string }[]): T[] {
   const ours = new Set(fights.map(fight => pairKey(fight.f1_name, fight.f2_name)));
   const listed = new Set(feed.map(bout => pairKey(bout.f1, bout.f2)));
+  if (listed.size !== feed.length) return []; // Duplicate pairings cannot confirm a cancellation.
   const missing = fights.filter(fight => !listed.has(pairKey(fight.f1_name, fight.f2_name)));
   if (missing.length * 2 >= fights.length) return [];
   const words = (f1: string, f2: string) => normName(`${f1} ${f2}`).split(" ").filter(Boolean);
@@ -96,46 +97,35 @@ export function boutsOffFeed<T extends { f1_name: string; f2_name: string }>(fig
   return missing.filter(fight => !words(fight.f1_name, fight.f2_name).some(word => unpaired.has(word)));
 }
 
-/**
- * Which segment of the card each bout belongs to. Names carry the assignment,
- * because either source can reorder a card after a change. Equal card sizes
- * and UFCStats' list order cannot establish where an unidentified bout belongs.
- */
-export function assignSegments(
-  fights: { id: string; ord: number; f1_name: string; f2_name: string }[],
-  bouts: ScrapedSegmentBout[],
-): Map<string, CardSegment> {
-  const byPair = new Map<string, CardSegment>();
-  const ambiguous = new Set<string>();
-  for (const bout of bouts) {
-    const key = pairKey(bout.f1, bout.f2);
-    if (byPair.has(key) && byPair.get(key) !== bout.segment) ambiguous.add(key);
-    byPair.set(key, bout.segment);
-  }
+type Placement = { segment: CardSegment; position: number };
 
-  const assigned = new Map<string, CardSegment>();
-  for (const fight of fights) {
-    const key = pairKey(fight.f1_name, fight.f2_name);
-    const segment = byPair.get(key);
-    if (segment && !ambiguous.has(key)) assigned.set(fight.id, segment);
-  }
-  return assigned;
+/** A repeated pairing has no unique position, even if its sections agree. */
+function placementsByPair(bouts: ScrapedFeedBout[], page?: Map<string, Placement | null>) {
+  const indexed = new Map<string, Placement | null>();
+  bouts.forEach((bout, position) => {
+    const key = pairKey(bout.f1, bout.f2);
+    const segment = bout.segment ?? page?.get(key)?.segment;
+    indexed.set(key, segment && !indexed.has(key) ? { segment, position } : null);
+  });
+  return indexed;
 }
 
-/** Each bout's place on ufc.com's card, main event 0, matched by both names
- *  only: a position guessed from UFCStats' order is no better than `ord`. */
-export function assignPositions(
+/** The feed owns the running order. A missing section can come from the
+ * page only for the same two fighters still listed together on the feed.
+ * Never restore a cancelled pairing from the cached page. */
+export function assignPlacements(
   fights: { id: string; f1_name: string; f2_name: string }[],
-  bouts: ScrapedSegmentBout[],
-): Map<string, number> {
-  const byPair = new Map<string, number>();
-  bouts.forEach((bout, index) => byPair.set(pairKey(bout.f1, bout.f2), index));
-  const positions = new Map<string, number>();
+  page: ScrapedSegmentBout[],
+  feed: ScrapedFeedBout[] = [],
+): Map<string, Placement> {
+  const published = placementsByPair(page);
+  const ordered = feed.length ? placementsByPair(feed, published) : published;
+  const assigned = new Map<string, Placement>();
   for (const fight of fights) {
-    const index = byPair.get(pairKey(fight.f1_name, fight.f2_name));
-    if (index != null) positions.set(fight.id, index);
+    const placement = ordered.get(pairKey(fight.f1_name, fight.f2_name));
+    if (placement) assigned.set(fight.id, placement);
   }
-  return positions;
+  return assigned;
 }
 
 /** Booked length per bout, matched by both names, or by card position plus

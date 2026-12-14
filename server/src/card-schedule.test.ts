@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assignPositions, assignRounds, assignSegments, byBoutPlace, cardOrder, CARD_REFRESH_INTERVAL, estimatedStart, matchEventSchedule, sharesBout, upcomingSegmentTargets } from "./card-schedule.ts";
+import { assignPlacements, assignRounds, byBoutPlace, cardOrder, CARD_REFRESH_INTERVAL, estimatedStart, matchEventSchedule, sharesBout, upcomingSegmentTargets } from "./card-schedule.ts";
 import type { ScrapedEventSchedule, ScrapedSegmentBout } from "./scrape/ufccom.ts";
 
 const schedule = (slug: string, headline: string, prelims: string, main: string, early?: string): ScrapedEventSchedule => ({
@@ -66,28 +66,29 @@ const fights = [
 ];
 
 test("bouts are placed on the card by name, nickname and corner order aside", () => {
-  const segments = assignSegments(fights, bouts);
-  assert.deepEqual([...segments.values()], ["main", "main", "prelims", "prelims"]);
-  assert.equal(segments.get("b"), "main", "a nickname on one source only must not lose the bout");
+  const segments = assignPlacements(fights, bouts);
+  assert.deepEqual([...segments.values()].map(p => p.segment), ["main", "main", "prelims", "prelims"]);
+  assert.equal(segments.get("b")?.segment, "main", "a nickname on one source only must not lose the bout");
 });
 
 test("an unmatched replacement is not placed by position, even with equal card sizes", () => {
   const renamed = [{ ...fights[3], f1_name: "Late Replacement", f2_name: "Sofia Montenegro" }];
-  const segments = assignSegments([...fights.slice(0, 3), ...renamed], bouts);
+  const segments = assignPlacements([...fights.slice(0, 3), ...renamed], bouts);
   assert.equal(segments.has("d"), false);
-  assert.equal(segments.get("a"), "main", "the bouts that did match keep their own answer");
+  assert.equal(segments.get("a")?.segment, "main", "the bouts that did match keep their own answer");
 });
 
 test("conflicting assignments and reordered unknown bouts are never guessed", () => {
-  assert.equal(assignSegments(fights, [...bouts, { ...bouts[0], segment: "early" }]).has("a"), false);
+  assert.equal(assignPlacements(fights, [...bouts, { ...bouts[0], segment: "early" }]).has("a"), false);
+  assert.equal(assignPlacements(fights, bouts, [...bouts, bouts[0]]).has("a"), false, "a duplicate has no unique position");
   const changed = [...fights.slice(1), { ...fights[0], ord: 4, f2_name: "New Opponent" }];
-  const assigned = assignSegments(changed, bouts);
+  const assigned = assignPlacements(changed, bouts);
   assert.equal(assigned.has("a"), false);
-  assert.equal(assigned.get("b"), "main");
+  assert.equal(assigned.get("b")?.segment, "main");
 });
 
 test("segments are left unassigned rather than guessed from a card of a different size", () => {
-  const segments = assignSegments(fights, bouts.slice(0, 3));
+  const segments = assignPlacements(fights, bouts.slice(0, 3));
   assert.equal(segments.size, 3);
   assert.equal(segments.has("d"), false);
 });
@@ -239,7 +240,7 @@ test("positions come from names on ufc.com's page, never guessed", () => {
     { id: "c", f1_name: "Aaron Pico", f2_name: "Losene Keita" },
     { id: "d", f1_name: "Someone Else", f2_name: "Another Fighter" },
   ];
-  assert.deepEqual([...assignPositions(ours, page)].sort(), [["a", 0], ["b", 2], ["c", 1]]);
+  assert.deepEqual([...assignPlacements(ours, page)].map(([id, p]) => [id, p.position]).sort(), [["a", 0], ["b", 2], ["c", 1]]);
 });
 
 test("a late addition's start counts the bouts below it on ufc.com's card", () => {
