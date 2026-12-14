@@ -1,3 +1,4 @@
+import { applyVerifiedBonuses } from "./verified-bonuses.ts";
 import { syncFightPay } from "./fight-pay.ts";
 import { syncCrew } from "./event-crew.ts";
 import { startPotentialMatchupSync } from "./potential-matchups.ts";
@@ -146,10 +147,11 @@ export function storeEventDetail(detail: ScrapedEventDetail): void {
 
     const currentIds = new Set(detail.fights.map((f) => f.id));
     const existing = db
-      .prepare("SELECT id, f1_id, f2_id, f1_name, f2_name, weight_class, f1_outcome, f2_outcome, detail_json, verdict_live_json FROM fights WHERE event_id = ?")
-      .all(detail.id) as { id: string; f1_id: string; f2_id: string; f1_name: string; f2_name: string; weight_class: string;
-        f1_outcome: string | null; f2_outcome: string | null; detail_json: string | null; verdict_live_json: string | null }[];
+      .prepare(`SELECT id, f1_id, f2_id, f1_name, f2_name, weight_class, f1_outcome, f2_outcome, detail_json,
+        verdict_live_json, perf_bonus, fotn_bonus FROM fights WHERE event_id = ?`)
+      .all(detail.id) as (Booked & { verdict_live_json: string | null; perf_bonus: number | null; fotn_bonus: number | null })[];
     const previous = new Map(existing.map(f => [f.id, f]));
+    const blankAwards = !detail.fights.some(f => f.bonuses.perf || f.bonuses.fotn);
     if (existing.length !== currentIds.size || detail.fights.some(f => !previous.has(f.id))) {
       db.prepare("UPDATE events SET segments_fetched_at = NULL WHERE id = ?").run(detail.id);
     }
@@ -306,6 +308,11 @@ export function storeEventDetail(detail: ScrapedEventDetail): void {
           f1_close = f2_close, f2_close = f1_close, f1_history = f2_history, f2_history = f1_history
           WHERE fight_id = ?`).run(f.id);
       }
+      // A cached page from before the awards were announced must not
+      // erase them. Never carry them across a replacement or changed result.
+      const saved = blankAwards && way !== "other" ? previous.get(f.id) : undefined;
+      const keep = saved && saved.f1_outcome === (way === "turned" ? f.f2 : f.f1).outcome
+        && saved.f2_outcome === (way === "turned" ? f.f1 : f.f2).outcome;
       upsertFighterStub(f.f1.id, f.f1.name);
       upsertFighterStub(f.f2.id, f.f2.name);
       upsert.run(
@@ -313,7 +320,8 @@ export function storeEventDetail(detail: ScrapedEventDetail): void {
         f.f1.id, f.f2.id, f.f1.name, f.f2.name, f.f1.outcome, f.f2.outcome,
         decisionFromCards(f.method, f.f1.outcome, storedJudges(way === "other" ? null : old?.detail_json)), f.methodDetails, f.round, f.time,
         f.f1.kd, f.f1.str, f.f1.td, f.f1.sub, f.f2.kd, f.f2.str, f.f2.td, f.f2.sub,
-        f.bonuses.perf ? PERF_BONUS_CODE[f.bonuses.perfKind ?? "perf"] : 0, f.bonuses.fotn ? 1 : 0,
+        f.bonuses.perf ? PERF_BONUS_CODE[f.bonuses.perfKind ?? "perf"] : keep ? saved.perf_bonus ?? 0 : 0,
+        f.bonuses.fotn ? 1 : keep ? saved.fotn_bonus ?? 0 : 0,
       );
       // A finished fight's ufcstats page never changes again, but our cached copy
       // may predate the result — drop it so the detail refetch picks up final stats.
@@ -326,6 +334,7 @@ export function storeEventDetail(detail: ScrapedEventDetail): void {
     db.prepare(`UPDATE events SET complete = NOT EXISTS (
       SELECT 1 FROM fights WHERE event_id = ? AND f1_outcome IS NULL AND f2_outcome IS NULL
     ) WHERE id = ?`).run(detail.id, detail.id);
+    if (complete) applyVerifiedBonuses(detail.date);
     // A drop still missing from a later read is a cancellation.
     db.prepare("UPDATE dropped_bouts SET confirmed = 1 WHERE event_id = ? AND confirmed = 0 AND dropped_at <= ?").run(detail.id, now - DROP_CONFIRM_MS);
     db.exec("COMMIT");
@@ -1051,19 +1060,33 @@ export async function backfillHistoricalFightDetails(): Promise<void> {
   }
 }
 
-let bonusBackfillRunning = false;
+/** A broken icon selector stored zeros, not NULLs. A whole modern card
+ * without a single award warrants another look, even after the usual
+ * three days of result checks. Early events predate post-fight bonuses. */
+export function missingBonuses() {
+  return db.prepare(`SELECT e.id, e.date, e.name, e.detail_fetched_at FROM events e
+    JOIN fights f ON f.event_id = e.id WHERE e.complete = 1
+    GROUP BY e.id
+    HAVING COUNT(f.perf_bonus) < COUNT(*) OR COUNT(f.fotn_bonus) < COUNT(*)
+      OR (e.date >= '2007-01-01' AND MAX(f.perf_bonus) = 0 AND MAX(f.fotn_bonus) = 0)
+    ORDER BY e.date DESC`).all() as { id: string; date: string; name: string; detail_fetched_at: number | null }[];
+}
 
-/** Bonuses for every completed card, newest first: one source page per card. */
-async function syncMissingBonuses(limit = 30): Promise<void> {
+let bonusBackfillRunning = false;
+const bonusAttempts = new Map<string, number>();
+
+/** Check once on startup, then give a still-blank card time to publish
+ * its awards. A failed read must not crowd out the rest of the archive. */
+export async function syncMissingBonuses(limit = 30): Promise<void> {
   if (bonusBackfillRunning) return;
   bonusBackfillRunning = true;
   try {
-    const events = db.prepare(`
-      SELECT DISTINCT e.id FROM events e JOIN fights f ON f.event_id = e.id
-      WHERE e.complete = 1 AND f.perf_bonus IS NULL ORDER BY e.date DESC LIMIT ?
-    `).all(limit) as { id: string }[];
+    applyVerifiedBonuses();
+    const now = Date.now();
+    const events = missingBonuses().filter(e => now - (bonusAttempts.get(e.id) ?? 0) >= 6 * HOUR).slice(0, limit);
     let failed = 0;
     for (const { id } of events) {
+      bonusAttempts.set(id, now);
       try {
         await syncEventDetail(id);
       } catch (err) {

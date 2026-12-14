@@ -138,7 +138,7 @@ export async function scrapeEventDetail(eventId: string, options?: { timeoutMs?:
       id: fightId,
       ord,
       weightClass: cleanText(cols.eq(6).find("p").first().text()) || cleanText(cols.eq(6).text()),
-      titleFight: cols.eq(6).find("img[src*='belt.png']").length > 0,
+      ...fightIcons(cols.eq(6)),
       f1: {
         id: idFromUrl(nameLinks.eq(0).attr("href"), "fighter-details"),
         name: name1,
@@ -161,7 +161,6 @@ export async function scrapeEventDetail(eventId: string, options?: { timeoutMs?:
       methodDetails: isDone ? cleanText(methodDetails) || null : null,
       round: isDone ? roundText || null : null,
       time: isDone ? timeText || null : null,
-      bonuses: bonusesFrom(cols.eq(6)),
     });
   });
   if (unreadable) throw new Error(`Incomplete event page (${unreadable} bout ${unreadable === 1 ? "row" : "rows"} without a fight link or both fighters); keeping the last good card`);
@@ -244,12 +243,21 @@ export type RoundBlock = { labels: string[]; rounds: { f1: string[]; f2: string[
  * Knockout and Submission of the Night in place of Performance of the Night. */
 export type FightBonuses = { perf: boolean; perfKind?: "perf" | "ko" | "sub"; fotn: boolean };
 
-/** Read the award icons the source draws beside a bout. */
-function bonusesFrom(el: cheerio.Cheerio<any>): FightBonuses {
-  const perfKind = el.find("img[src*='perf.png']").length ? "perf"
-    : el.find("img[src*='ko.png']").length ? "ko"
-      : el.find("img[src*='sub.png']").length ? "sub" : undefined;
-  return { perf: perfKind != null, ...(perfKind ? { perfKind } : {}), fotn: el.find("img[src*='fight.png']").length > 0 };
+/** UFCStats labels its icons and fingerprints the filenames (perf.<hash>.png).
+ * Older pages have plain filenames and sometimes no alt text. */
+function fightIcons(el: Cheerio<AnyNode>): { titleFight: boolean; bonuses: FightBonuses } {
+  const icons = new Set<string>();
+  for (const { attribs } of el.find("img").toArray()) {
+    const label = attribs.alt?.trim().toLowerCase();
+    const file = /(?:^|\/)(belt|perf|ko|sub|fight)(?:\.[a-f0-9]+)?\.png(?:[?#]|$)/i.exec(attribs.src ?? "");
+    if (label) icons.add(label === "title fight" ? "belt" : label);
+    if (file) icons.add(file[1].toLowerCase());
+  }
+  const perfKind = (["perf", "ko", "sub"] as const).find(kind => icons.has(kind));
+  return {
+    titleFight: icons.has("belt"),
+    bonuses: { perf: !!perfKind, ...(perfKind ? { perfKind } : {}), fotn: icons.has("fight") },
+  };
 }
 
 export type FightDetail = {
@@ -375,7 +383,7 @@ export async function scrapeFightDetail(fightId: string, order?: FightOrder, opt
   const swap = pageOrderIsSwapped($, order);
 
   const titleEl = $("i.b-fight-details__fight-title");
-  const bonuses = bonusesFrom(titleEl);
+  const { bonuses } = fightIcons(titleEl);
   // "UFC Interim Heavyweight Title Bout" vs "UFC Flyweight Title Bout" vs
   // "Lightweight Bout". The original UFC 5–9 championship was labelled a
   // "Superfight" rather than a title bout. This is the only place the interim
