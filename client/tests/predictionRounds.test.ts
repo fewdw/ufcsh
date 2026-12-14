@@ -1,7 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { predictionRoundShares } from "../src/predictionRounds.ts";
-import type { PredictionDistribution } from "../src/predictions.ts";
+import { pickShares, type PredictionDistribution } from "../src/predictions.ts";
+
+test("the two displayed shares round to their combined percentage without breaking ties", () => {
+  assert.deepEqual(pickShares([200, 210], 1265), ["15.5%", "16.5%"]);
+  assert.deepEqual(pickShares([22, 21], 1265), ["1.5%", "1.5%"]);
+  assert.deepEqual(pickShares([1, 7], 8), ["12.5%", "87.5%"]);
+  assert.deepEqual(pickShares([0, 1], 1265), ["0%", "<1%"]);
+  for (let a = 0; a <= 73; a++) for (let b = 0; a + b <= 73; b++) {
+    const [left, right] = pickShares([a, b], 73).map(parseFloat);
+    assert.equal(left + right, Math.round(100 * (a + b) / 73));
+    assert.ok(Math.abs(left - 100 * a / 73) <= 0.5 && Math.abs(right - 100 * b / 73) <= 0.5);
+    if (a === b) assert.equal(left, right);
+  }
+});
 
 test("without a separate Verdict split, keep decisions and leave missing rounds unspecified", () => {
   const distribution: PredictionDistribution = {

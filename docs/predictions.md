@@ -19,9 +19,11 @@ Verdict MMA has taken fan picks on every UFC main card since UFC 205 (November
 2016) and on prelims too since 2024. `verdict-picks.ts` stores them on the bout
 (`fights.verdict_picks_json`, in our corner order, with the two fighter ids it
 was matched to). The community picks panel shows one combined winner pie, one
-combined method pie and one round/decision bar chart. Percentages use all
-picks. Decisions from both sources go under DEC. Local picks without a method
-or finish round stay under ?.
+combined method pie and stacked bars for rounds and decisions. Each row shows
+both fighters and their combined share of all picks. When rounding the two
+corners independently would miss the row total by a point, each gets half
+the correction. Shares below one percent still show as <1%. Local winner-only
+picks and finishes without a round appear under No round.
 
 Verdict publishes only its most popular exact ballot. The nested round rates
 in its fight feed are all 100, so they cannot give a breakdown. New reads
@@ -40,10 +42,11 @@ the remaining Verdict finishes separately for each fighter and method.
   Verdict's first UFC poll. Group fights by UFCStats Time format (three or
   five five-minute rounds), method (KO/TKO or SUB) and finish round.
 - After filling any capped rounds, the largest fractional remainders get the
-  leftover picks. Each fighter's method totals stay intact. A caption names
-  the sources used. These weights approximate fan choices and cannot recover
-  the actual votes. The API's round counts, saved picks and scoring stay local.
-  Unknown and unsupported lengths keep Verdict finishes under ?.
+  leftover picks. Each fighter's method totals stay intact. The heading
+  “Round estimates” flags modeled timing. These weights approximate fan
+  choices and cannot recover the actual votes. The API's round counts,
+  saved picks and scoring stay local.
+  Unknown and unsupported lengths keep Verdict finishes under No round.
 
 Verdict publishes no overall total. Its public `/api/v1/fight` prices every option as
 total ÷ picks on it, to two decimals (4.2 when nobody picked it), and names the

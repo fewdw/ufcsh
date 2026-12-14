@@ -65,8 +65,15 @@ export type ProfilePredictions = {
 export const predictionPoints = (points: number) => `${points > 0 ? "+" : ""}${points.toLocaleString()}`;
 export const predictionName = (pick: PredictionPick) => pick.fighterId === pick.f1Id ? pick.f1Name : pick.f2Name;
 export const predictionLabel = (pick: PredictionPick) => [predictionName(pick), pick.method ? METHOD_LABEL[pick.method] : null, pick.round ? `R${pick.round}` : null].filter(Boolean).join(" · ");
-/** A whole-number share, and the one place rounding is decided. */
-export const sharePct = (count: number, total: number) => total ? Math.round((count / total) * 100) : 0;
+/** Round a row together. If rounding each fighter separately misses the
+ * combined share by a point, split the correction between the two. This
+ * keeps equal shares equal and each within half a point of its true value. */
+export function pickShares(counts: number[], total: number): string[] {
+  const pct = (count: number) => total ? Math.round(count * 100 / total) : 0;
+  const rounded = counts.map(pct);
+  const difference = counts.length === 2 ? pct(counts[0] + counts[1]) - rounded[0] - rounded[1] : 0;
+  return rounded.map((n, i) => counts[i] > 0 && counts[i] * 100 < total ? "<1%" : `${n + difference / 2}%`);
+}
 
 /** Keep completed predictions readable, but don't offer an empty closed tab.
  * A failed summary still offers the panel's retry action. */
