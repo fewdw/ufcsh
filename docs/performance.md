@@ -84,6 +84,24 @@ swiping from 981 px down the card previously reset it to the top while
 it was still visible. Keeping both panes in DOM order and all rows
 mounted preserved the outgoing scroll offset until it left the screen.
 
+### Shared matchup header and fight strip
+
+At 390 × 844 on the development preview at `d4f4ec4`, the active
+matchup and its two neighbours each mounted an event heading and a row
+of fight tiles. Start at the fifth matchup, swipe toward the opener
+three times and then back once, with 100 ms between gestures. The
+original strip stopped being the active row for 83 of 102 sampled frames.
+
+With the event heading and strip outside the moving track, the production
+client kept one heading at the same position through 20 swipes at five
+sizes (320 × 568 through 1366 × 1024). The phone strip stayed mounted
+and stationary through all 199 samples at 320 and 390 px wide. Its
+selection outline reached the active tile, and dragging the strip left
+the open matchup unchanged. The longest sampled frame interval rounded
+to 17 ms on the two portrait phones and 33 ms on the wider layouts.
+From the bottom of the matchup, also check that the incoming portraits
+are visible during the drag and Back restores the previous scroll offset.
+
 ## Tail latency and source lag (2026-12-13)
 
 In seven days, 21 public requests took at least 300 ms. Nine were stats

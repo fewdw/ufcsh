@@ -27,13 +27,16 @@ function ownsGesture(target: EventTarget | null, track: HTMLElement) {
 
 /** Only the detail pane moves. Keep the rail, header and portalled dock
  * anchored, and promote the actual incoming pane without repainting it. */
-export default function SwipePager({ id, prev, next, children, renderPreview }: {
+export default function SwipePager({ id, prev, next, header, children, renderPreview }: {
   id: string;
   prev: Step | null;
   next: Step | null;
+  /** In a shared vertical scroller, only the body below this header slides. */
+  header?: ReactNode;
   children: ReactNode;
   renderPreview: (id: string) => ReactNode;
 }) {
+  const shared = header !== undefined;
   const track = useRef<HTMLDivElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
@@ -115,6 +118,15 @@ export default function SwipePager({ id, prev, next, children, renderPreview }: 
       const expected = pending === steps.current.id;
       pending = undefined;
       if (!expected) reset();
+      // A swipe below the fold previews the next bout at the top of the
+      // screen. Ease the hidden part of the header back in as scroll resets.
+      if (expected && shared && !reduced.matches) {
+        const top = viewport.parentElement!.scrollTop;
+        if (top > 0) {
+          const { frames, duration } = settleMotion(-Math.min(top, node.offsetTop), 0, 0);
+          viewport.animate(frames.map(y => ({ transform: `translateY(${y}px)` })), { duration });
+        }
+      }
       if (!drag && (!animation || animation.playState === "finished")) prepareReturn();
       const finish = queued;
       queued = undefined;
@@ -234,11 +246,14 @@ export default function SwipePager({ id, prev, next, children, renderPreview }: 
       viewport.removeEventListener("click", click, true);
       window.removeEventListener("resize", reset);
     };
-  }, []);
+  }, [shared]);
 
   return (
-    <div className="-mx-2 h-full min-w-0 flex-1 overflow-clip [touch-action:pan-y_pinch-zoom] px-2 sm:-mx-3 sm:px-3">
-      <div ref={track} className="relative h-full">
+    <div className={`min-w-0 overflow-clip [touch-action:pan-y_pinch-zoom] ${shared
+      ? "@container relative flex min-h-full flex-col gap-2 pr-2 sm:gap-3"
+      : "-mx-2 h-full flex-1 px-2 sm:-mx-3 sm:px-3"}`}>
+      {header}
+      <div ref={track} className={shared ? "relative flex-auto" : "relative h-full"}>
         {/* Keep both visible panes in DOM order. Moving the outgoing pane
             to the end of the list resets its scroll during the release. */}
         {[{ id, side: 0 }, ...neighbours].sort((a, b) => a.side - b.side).map(page => {

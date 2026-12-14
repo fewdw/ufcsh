@@ -1238,7 +1238,7 @@ export default function EventsPage() {
       : null;
 
   // When a matchup is open, the sidebar highlights its event.
-  const { data: openFight } = useApi<Matchup>(fightId ? withRanking(`/api/fights/${fightId}`, settings.rankingSource) : null);
+  const { data: openFight, error: fightError } = useApi<Matchup>(fightId ? withRanking(`/api/fights/${fightId}`, settings.rankingSource) : null);
   const statModal = fightId ? <CareerStatModal fighters={openFight ? [openFight.f1, openFight.f2] : []} before={fightId.startsWith("potential-") ? undefined : fightId} /> : null;
   // "/" shows the tagged card (live, finished tonight, or next announced) and
   // keeps its address, so a bookmark or home-screen icon always opens what is
@@ -1288,7 +1288,7 @@ export default function EventsPage() {
       />
       <main className={`${mobileEventsOpen ? "hidden" : "block"} min-h-0 min-w-0 flex-1 ${dock.main}`}>
         {fightId ? (
-          <FightView fightId={fightId} eventIdHint={openFight?.event.id ?? fightEventIdHint} />
+          <FightView fightId={fightId} fight={openFight} failed={Boolean(fightError)} eventIdHint={fightEventIdHint} />
         ) : shownEventId && neighbours ? (
           <>
             <SwipePager id={shownEventId} prev={step(neighbours.prev)} next={step(neighbours.next)}
