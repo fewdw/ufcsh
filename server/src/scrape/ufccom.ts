@@ -556,6 +556,7 @@ export async function scrapeEventSchedules(page = 0): Promise<ScrapedEventSchedu
 }
 
 export type ScrapedSegmentBout = { segment: CardSegment; f1: string; f2: string };
+export type ScrapedFeedBout = { segment: CardSegment | null; f1: string; f2: string };
 
 const NARROWER_SEGMENTS: Record<CardSegment, string> = {
   main: ".fight-card-prelims, .fight-card-prelims-early",
@@ -655,20 +656,20 @@ function pageFeedCard(feed: unknown, fightIds: number[], pageEventId?: number | 
 /**
  * Every bout's segment, in card order, as the feed has it. The event page is
  * cached and can go days without a bout the feed already places, so this is
- * the fresher list. An incomplete bout does not withhold other bouts' explicit
- * assignments. The feed must identify this page's event.
+ * the fresher list. Keep named bouts without a section so a matching page
+ * assignment can fill the gap without changing the feed's running order.
  */
-export function parseFeedSegments(feed: unknown, fightIds: number[], pageEventId?: number | null): ScrapedSegmentBout[] {
+export function parseFeedSegments(feed: unknown, fightIds: number[], pageEventId?: number | null): ScrapedFeedBout[] {
   const card = pageFeedCard(feed, fightIds, pageEventId);
   if (!card) return [];
-  const bouts: (ScrapedSegmentBout & { order: number })[] = [];
+  const bouts: (ScrapedFeedBout & { order: number })[] = [];
   for (const fight of card) {
     const segment = FEED_SEGMENT[String(fight?.CardSegment ?? "").trim().toLowerCase()];
     const order = Number(fight?.FightOrder);
     const names = (fight?.Fighters ?? []).map((fighter: any) =>
       cleanText(`${fighter?.Name?.FirstName ?? ""} ${fighter?.Name?.LastName ?? ""}`));
-    if (!segment || !Number.isInteger(order) || order < 1 || names.length !== 2 || !names[0] || !names[1]) continue;
-    bouts.push({ segment, order, f1: names[0], f2: names[1] });
+    if (!Number.isInteger(order) || order < 1 || names.length !== 2 || !names[0] || !names[1]) continue;
+    bouts.push({ segment: segment ?? null, order, f1: names[0], f2: names[1] });
   }
   if (new Set(bouts.map(bout => bout.order)).size !== bouts.length) return [];
   return bouts.sort((a, b) => a.order - b.order).map(({ segment, f1, f2 }) => ({ segment, f1, f2 }));
@@ -821,7 +822,7 @@ export async function fetchFightRoundScores(fightId: number): Promise<UfcFightSc
 /** An event page plus the rule set of every bout on it, and the venue,
  * broadcasters and referees the same feed names. */
 export async function scrapeEventCard(slug: string): Promise<{
-  segments: ScrapedSegmentBout[]; feedSegments: ScrapedSegmentBout[]; rounds: ScrapedBoutRounds[] | null; info: ScrapedEventInfo | null;
+  segments: ScrapedSegmentBout[]; feedSegments: ScrapedFeedBout[]; rounds: ScrapedBoutRounds[] | null; info: ScrapedEventInfo | null;
   /** The feed is this page's, and names and places every bout it lists. */
   feedWhole?: boolean;
   feedError?: string;
@@ -853,7 +854,9 @@ export async function scrapeEventCard(slug: string): Promise<{
       throw new Error(`ufc.com event ${eventId} carried no fight card`);
     }
     const feedSegments = parseFeedSegments(feed, fightIds, pageEventId);
-    return { segments, feedSegments, feedWhole: feedSegments.length === feedCard.length, rounds: parseCardRounds(feed, fightIds, pageEventId), info };
+    // Page fallback must never make a partial feed evidence for cancellations.
+    const feedWhole = feedSegments.length === feedCard.length && feedSegments.every(bout => bout.segment);
+    return { segments, feedSegments, feedWhole, rounds: parseCardRounds(feed, fightIds, pageEventId), info };
   } catch (error) {
     // A failed optional feed must not discard the event page's explicit split,
     // or clear stored rounds/venue/officials as though the feed confirmed none.

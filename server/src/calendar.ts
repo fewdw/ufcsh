@@ -100,32 +100,24 @@ export function calendarEntry(event: EventRow, fights: FightRow[], from: CardSeg
   if (!section) return null;
   const start = times[section]!;
 
-  // A bout ufc.com has not placed yet goes with the bout above it in UFCStats'
-  // list, as `cardOrder` reads it; the first is the main event.
-  const placed = fights.some((fight) => fight.segment);
-  let carried: CardSegment = "main";
-  const sectionOf = new Map<FightRow, CardSegment>();
-  for (const fight of [...fights].sort((a, b) => Number(a.ord) - Number(b.ord))) {
-    if (SECTIONS.includes(fight.segment as CardSegment)) carried = fight.segment as CardSegment;
-    sectionOf.set(fight, carried);
-  }
   const card = cardOrder(fights);
   // Walkouts are estimated, as on the event page, only once every bout is
   // placed (an unplaced bout could move either broadcast window) and until
   // the card is over, when an estimate would read as the time it happened.
-  const scheduled = timeZone && !event.complete && fights.every((fight) => fight.segment) ? fights.map(scheduledBout) : null;
+  const unplaced = card.filter(fight => !fight.segment);
+  const scheduled = timeZone && !event.complete && !unplaced.length ? fights.map(scheduledBout) : null;
   const bout = (fight: FightRow) => {
     const walkout = scheduled ? estimatedStart(scheduled, Number(fight.ord) || 0, times) : null;
     return `${fight.f1_name} vs. ${fight.f2_name}${walkout != null ? ` (${walkoutTime(walkout, timeZone!)})` : ""}`;
   };
   const blocks: string[] = [];
-  if (!placed && card.length) blocks.push(["Fight card (sections not announced yet)", ...card.map(bout)].join("\n"));
-  else {
-    for (const segment of [...SECTIONS].reverse()) {
-      if (SECTIONS.indexOf(segment) < first) continue;
-      const bouts = card.filter((fight) => sectionOf.get(fight) === segment);
-      if (bouts.length) blocks.push([SECTION_LABEL[segment], ...bouts.map(bout)].join("\n"));
-    }
+  for (const segment of SECTIONS.slice(first).reverse()) {
+    const bouts = card.filter(fight => fight.segment === segment);
+    if (bouts.length) blocks.push([SECTION_LABEL[segment], ...bouts.map(bout)].join("\n"));
+  }
+  if (unplaced.length) {
+    const label = unplaced.length === card.length ? "Fight card (sections not announced yet)" : "Unplaced bouts";
+    blocks.push([label, ...unplaced.map(bout)].join("\n"));
   }
   // The link goes in the description, where every app shows it. The iCalendar
   // URL property would make Apple Calendar show it a second time.
@@ -135,7 +127,7 @@ export function calendarEntry(event: EventRow, fights: FightRow[], from: CardSeg
   // Ends with the main card: its bouts at the event page's estimate of each,
   // or three hours when the card is not split yet.
   const mainStart = times.main ?? start;
-  const mainBouts = placed ? fights.filter((fight) => sectionOf.get(fight) === "main") : [];
+  const mainBouts = unplaced.length ? [] : fights.filter(fight => fight.segment === "main");
   const minutes = mainBouts.length
     ? mainBouts.reduce((total, fight) => total + boutMinutes(scheduledBout(fight)), 0)
     : 180;

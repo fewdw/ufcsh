@@ -72,12 +72,18 @@ test("a section without a start time starts the card at the next one; no time at
   assert.equal(calendarEntry(event({}), split, "early"), null);
 });
 
-test("an unsplit card lists every bout, and an unplaced bout goes with the bout above it", () => {
+test("an unsplit card lists every bout and partial cards keep unplaced bouts separate", () => {
   const unsplit = calendarEntry(event(fullTimes), [fight(0, null), fight(1, null)], "main")!;
   assert.equal(unsplit.description.split("\n\n")[0], "Fight card (sections not announced yet)\nRed 0 vs. Blue 0\nRed 1 vs. Blue 1");
   assert.equal(unsplit.end, EARLY + 7 * HOUR, "three hours of main card when its bouts are unknown");
-  const late = calendarEntry(event(fullTimes), [fight(0, "main"), fight(1, "prelims"), fight(2, null, null)], "main")!;
-  assert.doesNotMatch(late.description, /Red 2/, "the late addition sits in the prelims, under the bout above it");
+  const partial = [fight(0, "main"), fight(1, null, null), fight(2, "prelims"), fight(3, null, null)];
+  const entry = calendarEntry(event(fullTimes), partial, "early")!;
+  assert.deepEqual(entry.description.split("\n\n").slice(0, -1), [
+    "Main card\nRed 0 vs. Blue 0",
+    "Prelims\nRed 2 vs. Blue 2",
+    "Unplaced bouts\nRed 1 vs. Blue 1\nRed 3 vs. Blue 3",
+  ]);
+  assert.equal(entry.end, unsplit.end, "a single confirmed headliner cannot establish the main card's duration");
 });
 
 test("long lines fold at 75 octets without splitting a character", () => {

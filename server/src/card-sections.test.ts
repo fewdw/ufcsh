@@ -88,6 +88,33 @@ test("early page sections are stored without a live feed; stale and unmatched pl
   assert.deepEqual(db.prepare("SELECT segment, card_pos FROM fights WHERE event_id = ? ORDER BY ord").all(eventId), placed);
 });
 
+test("a partial feed keeps its order and uses page sections only for pairs still on the feed", async t => {
+  db.exec("SAVEPOINT partial_feed");
+  t.after(() => db.exec("ROLLBACK TO partial_feed; RELEASE partial_feed"));
+  const id = "cafc000000000008";
+  db.prepare(`INSERT INTO events (id, name, date, ufc_slug) VALUES (?, 'Partial feed', '2099-08-01', 'partial-feed')`).run(id);
+  const insert = db.prepare(`INSERT INTO fights (id, event_id, ord, f1_name, f2_name, segment, card_pos)
+    VALUES (?, ?, ?, ?, ?, 'main', ?)`);
+  for (const n of [1, 2, 3, 4, 5]) insert.run(`cafc00000000008${n}`, id, n - 1, `Red ${n}`, `Blue ${n}`, n - 1);
+  const row = (n: number) => `<div class="c-listing-fight__names-row"><span class="c-listing-fight__corner-name">Red ${n}</span>
+    <span class="c-listing-fight__corner-name">Blue ${n}</span></div>`;
+  const page = `<div class="fight-card">${row(1)}${row(2)}<div class="fight-card-prelims">${row(3)}${row(4)}</div></div>
+    <script data-drupal-selector="drupal-settings-json">{"eventLiveStats":{"event_fmid":88}}</script>`;
+  const bout = (n: number, order: number, segment: string | null, red = "Red") => ({
+    FightId: n, FightOrder: order, CardSegment: segment,
+    Fighters: ["Blue", red].map(first => ({ Name: { FirstName: first, LastName: String(n) } })),
+  });
+  const feed = { LiveEventDetail: { EventId: 88, FightCard: [
+    bout(1, 2, null), bout(2, 3, "Prelims1"), bout(3, 4, null, "Replacement"), bout(5, 1, "Main"),
+  ] } };
+  mockFetch(t, async (url: string) => url.includes("www.ufc.com") ? new Response(page) : Response.json(feed));
+  await syncEventSegments(id);
+  const rows = db.prepare("SELECT segment, card_pos FROM fights WHERE event_id = ? ORDER BY ord").all(id);
+  assert.deepEqual(rows.map(row => [row.segment, row.card_pos]), [
+    ["main", 1], ["prelims", 2], [null, null], [null, null], ["main", 0],
+  ]);
+});
+
 test("a new card whose ufc.com page lists no bouts yet is not a failed read", async t => {
   db.exec("SAVEPOINT fresh_card");
   t.after(() => db.exec("ROLLBACK TO fresh_card; RELEASE fresh_card"));
@@ -100,13 +127,15 @@ test("a new card whose ufc.com page lists no bouts yet is not a failed read", as
   assert.ok(db.prepare("SELECT segments_fetched_at FROM events WHERE id = ?").get(id)?.segments_fetched_at);
 });
 
-test("a card ufc.com lists but has not split yet is a good read: its feed still counts, nothing is placed", async t => {
+test("an unsplit feed identifies the card even when its cached page lists old opponents", async t => {
   db.exec("SAVEPOINT unsplit_card");
   t.after(() => db.exec("ROLLBACK TO unsplit_card; RELEASE unsplit_card"));
   const id = "cafc000000000005";
   db.prepare(`INSERT INTO events (id, name, date, location, ufc_slug) VALUES (?, 'Unsplit read', '2099-05-01', 'Doha, Qatar', 'unsplit-read')`).run(id);
   db.prepare(`INSERT INTO fights (id, event_id, ord, f1_name, f2_name, segment, card_pos) VALUES ('cafc000000000050', ?, 0, 'Fighter One', 'Fighter Two', 'main', 3)`).run(id);
-  const page = `<script type="application/json" data-drupal-selector="drupal-settings-json">{"eventLiveStats":{"event_fmid":"55"}}</script>
+  const page = `<div class="fight-card"><div class="c-listing-fight__names-row">
+    <span class="c-listing-fight__corner-name">Old One</span><span class="c-listing-fight__corner-name">Old Two</span></div></div>
+    <script type="application/json" data-drupal-selector="drupal-settings-json">{"eventLiveStats":{"event_fmid":"55"}}</script>
     <div class="c-listing-fight" data-fmid="1"><div class="c-listing-fight__names-row"><span class="c-listing-fight__corner-name">Fighter One</span><span class="c-listing-fight__corner-name">Fighter Two</span></div></div>`;
   const feed = { LiveEventDetail: { EventId: 55, Location: { City: "Doha", Venue: "ABHA Arena" }, FightCard: [{ FightId: 1, FightOrder: 1, CardSegment: null,
     RuleSet: { PossibleRounds: 5, Description: "5 Rnd (5-5-5-5-5)" }, Fighters: [{ Name: { FirstName: "Fighter", LastName: "One" } }, { Name: { FirstName: "Fighter", LastName: "Two" } }],
@@ -150,6 +179,7 @@ for (const fixture of [
   { label: "a past card loses nothing to the feed", date: "2020-01-01" },
   { label: "a fought bout is never dropped", outcome: "win" },
   { label: "a feed that has not placed every bout drops nothing", unplaced: true },
+  { label: "a feed listing a pairing twice drops nothing", added: ["Main Two", "Main One"] },
   { label: "a feed with a new opponent or another spelling drops nothing", added: ["Serhiy Spivac", "New Opponent"] },
   { label: "a feed without most of the card drops nothing", shared: 1 },
   { label: "a bout back on the feed starts over", returns: true },

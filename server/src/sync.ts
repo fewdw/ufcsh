@@ -19,7 +19,7 @@ import {
   type ScrapedEventDetail,
 } from "./scrape/ufcstats.ts";
 import { scrapeAthleteDirectoryPage, scrapeEventCard, scrapeEventSchedules, scrapeFighterImages, scrapeRankings } from "./scrape/ufccom.ts";
-import { assignPerBout, assignPositions, assignRounds, assignSegments, boutsOffFeed, cardOrder, CARD_REFRESH_INTERVAL as CARD_INTERVAL, matchEventSchedule, sharesBout, upcomingSegmentTargets } from "./card-schedule.ts";
+import { assignPerBout, assignPlacements, assignRounds, boutsOffFeed, cardOrder, CARD_REFRESH_INTERVAL as CARD_INTERVAL, matchEventSchedule, sharesBout, upcomingSegmentTargets } from "./card-schedule.ts";
 import {
   alignScrapedOdds,
   BoardMarkupError,
@@ -500,41 +500,30 @@ export async function syncEventSegments(eventId: string, now = Date.now()): Prom
   } else if (card.info) outageReport(feedJob, null, Date.now(), true);
   const fights = db.prepare("SELECT id, ord, f1_name, f2_name, segment, card_pos FROM fights WHERE event_id = ?")
     .all(eventId) as { id: string; ord: number; f1_name: string; f2_name: string; segment: string | null; card_pos: number | null }[];
-  // The archive index has paired pages with the wrong dates before. A page
-  // whose card shares no bout with ours is another event's: forget it and
-  // everything read from it, so the next archive pass offers the right one.
-  if (fights.length && card.segments.length && !sharesBout(fights, card.segments) && !sharesBout(fights, card.feedSegments)) {
+  // A cached page can name old opponents while the feed knows the new
+  // pairings but has no sections yet. Check identity before choosing a split.
+  const feedMatches = card.info && sharesBout(fights, card.info.bouts);
+  const foreign = Boolean(card.info && (!samePlace(card.info.city, event.location.split(",")[0])
+    || (card.info.bouts.length && fights.length && !feedMatches)));
+  if (fights.length && card.segments.length && !sharesBout(fights, card.segments) && (foreign || !feedMatches)) {
     forgetUfcPage(eventId);
     log(`card segments: ${event.ufc_slug} is another event's page; forgotten`);
     return;
   }
-  // ufc.com has linked pages to another event's feed (UFC 239's under the
-  // Minneapolis card). A feed that shares no bout with ours says nothing
-  // about this card.
-  const foreign = Boolean(card.info && (!samePlace(card.info.city, event.location.split(",")[0])
-    || (card.info.bouts.length && fights.length && !sharesBout(fights, card.info.bouts))));
-  // The feed places a late addition days before the cached page lists it.
-  const bouts = !foreign && card.feedSegments.length ? card.feedSegments : card.segments;
-  // ufc.com lists a card's bouts weeks before it splits them: the feed answers
-  // for the card with no section on any bout, and the page has no section
-  // blocks. That is a good read with nothing to place, not a failure, and the
-  // feed's rounds, venue and officials still count. Unplaced bouts stay in
-  // Admin → Bugs. A page with no feed at all is a read that failed, unless
-  // nothing on the card was ever placed: a newly announced card's page lists
-  // no bouts for a while after other sources do, and there is nothing to keep.
-  const unsplit = fights.length > 0 && !bouts.length;
+  const feed = foreign ? [] : card.feedSegments;
+  const placements = assignPlacements(fights, card.segments, feed);
+  // An unsplit feed still confirms metadata. Keep the last good positions
+  // until there is a split to replace them. An empty page without a feed
+  // is normal for a new card, but a failed read for one already placed.
+  const unsplit = fights.length > 0 && !placements.size && !feed.some(bout => bout.segment);
   const placed = fights.some(fight => fight.segment !== null || fight.card_pos !== null);
   if (unsplit && !card.info && placed) throw new Error(`ufc.com ${event.ufc_slug} carried no card sections; keeping the last good placements`);
-  const segments = assignSegments(fights, bouts);
   if (!unsplit) {
-    const update = db.prepare("UPDATE fights SET segment = ? WHERE id = ?");
-    // A bout no longer identified by the source has no confirmed section.
-    // Clear old positional guesses and assignments from a changed booking.
-    for (const fight of fights) update.run(segments.get(fight.id) ?? null, fight.id);
-    // A bout ufc.com no longer names loses its place, as a moved bout must.
-    const positions = assignPositions(fights, bouts);
-    const setPosition = db.prepare("UPDATE fights SET card_pos = ? WHERE id = ?");
-    for (const fight of fights) setPosition.run(positions.get(fight.id) ?? null, fight.id);
+    const update = db.prepare("UPDATE fights SET segment = ?, card_pos = ? WHERE id = ?");
+    for (const fight of fights) {
+      const placement = placements.get(fight.id);
+      update.run(placement?.segment ?? null, placement?.position ?? null, fight.id);
+    }
   }
   // A bout the feed no longer identifies loses its length: a booking that
   // changed or a bout that moved must not keep a stale number.
@@ -568,7 +557,7 @@ export async function syncEventSegments(eventId: string, now = Date.now()): Prom
     venue_checked_at = CASE WHEN ? THEN venue_checked_at ELSE ? END WHERE id = ?`)
     .run(Date.now(), card.feedError ? 1 : 0, Date.now(), eventId);
   dropBoutsOffFeed(eventId, event.ufc_slug, card.feedWhole && !foreign ? card.feedSegments : null, now);
-  log(`card segments synced for ${event.ufc_slug} (${segments.size}/${fights.length} bouts placed, ${booked} with booked rounds${card.info?.venue ? `, ${card.info.venue}` : ""})`);
+  log(`card segments synced for ${event.ufc_slug} (${placements.size}/${fights.length} bouts placed, ${booked} with booked rounds${card.info?.venue ? `, ${card.info.venue}` : ""})`);
 }
 
 /** Upcoming cards are independent of the archive budget and run before slow
