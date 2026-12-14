@@ -36,7 +36,7 @@ function checks(data: Metrics, errors: Errors | null, now: number): Check[] {
       ? { level: "idle", label: "Sync worker", detail: "No heartbeat (normal when sync runs inside the web server)", to: section("errors") }
       : { level: heartbeatAge > 90_000 ? "bad" : "ok", label: "Sync worker", detail: heartbeatAge > 90_000 ? `Silent for ${Math.round(heartbeatAge / 60_000)} min` : "Heartbeat current", to: section("errors") },
     { level: late.length ? "warn" : sync ? "ok" : "idle", label: "Data sources", to: section("errors"),
-      detail: !sync ? "Checking…" : late.length ? `Late: ${late.map(source => source.name).join(", ")}` : `Every source refreshed on schedule${down ? ` but ${down} whose site is down` : ""}` },
+      detail: !sync ? "Checking…" : late.length ? `Late: ${late.map(source => source.name).join(", ")}` : down ? `On schedule · ${down} ${down === 1 ? "source" : "sources"} unavailable` : "Every source refreshed on schedule" },
     { level: (sync?.errorsLastDay ?? 0) > 20 ? "warn" : "ok", label: "Sync errors", to: section("errors"),
       detail: !sync ? "Checking…" : sync.errorsLastDay ? `${sync.errorsLastDay} in the last 24 hours, most from ${sync.failingLastDay[0]?.kind}` : "None in the last 24 hours" },
     { level: data.community.openReports ? "warn" : "ok", label: "Moderation", to: section("people", "comments"),

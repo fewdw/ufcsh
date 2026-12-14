@@ -1,4 +1,5 @@
 import test from "node:test";
+import { mockFetch } from "./mock-fetch.ts";
 import assert from "node:assert/strict";
 import { db, getMeta, setMeta } from "./db.ts";
 import { syncKalshiOdds, syncMethodOddsForEvent } from "./sync.ts";
@@ -31,7 +32,7 @@ test("one unreadable board on a date is reported, and the readable one's props a
     VALUES (?, ?, 0, 'Light Heavyweight', 'face0000000000b3', 'face0000000000b4', 'Jiri Prochazka', 'Navajo Stirling')`).run(fightId, eventId);
   const broken = "https://www.bestfightodds.com/events/ufc-board-fixture-9001";
   const readable = "https://www.bestfightodds.com/events/ufc-board-fixture-9002";
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+  mockFetch(t, async (input: string | URL | Request) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.includes("sitemap")) {
       return new Response([broken, readable].map((loc) => `<url><loc>${loc}</loc><lastmod>2099-03-07</lastmod></url>`).join(""));
@@ -73,7 +74,7 @@ test("a completed card's final props are re-read only on an admin's request, whi
   write.run(fo, stale, "https://fightodds.io/fights/first-one-vs-second-two-1/odds");
   const totals = (id: number) => `<tr class="pr"><th scope="row">Over 2&amp;#189; rounds</th><td class="but-sgp" data-li="[21,1,${id},32,0]"><span>-140</span></td><td class="button-cell but-sip" data-li="[1,${id},32,0]"></td></tr>
     <tr class="pr"><th scope="row">Under 2&amp;#189; rounds</th><td class="but-sgp" data-li="[21,2,${id},32,0]"><span>+110</span></td><td class="button-cell but-sip" data-li="[2,${id},32,0]"></td></tr>`;
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+  mockFetch(t, async (input: string | URL | Request) => {
     const requested = String(input instanceof Request ? input.url : input);
     if (requested !== url) return new Response("");
     return new Response(`<table class="odds-table"><thead><tr><th></th><th data-b="21">FanDuel</th></tr></thead><tbody>
@@ -143,7 +144,7 @@ test("an upcoming card's board sets each bout's line on its own fighters, fills 
       <tr><th scope="row"><a href="/fighters/rex-absent-4">Rex Absent</a></th><td data-li="[21,2,45576]"><span>+110</span></td><td class="but-si" data-li="[2,45576]"></td></tr>
     </tbody></table>`;
   const charts: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+  mockFetch(t, async (input: string | URL | Request) => {
     const requested = String(input instanceof Request ? input.url : input);
     if (requested === url) return new Response(html());
     if (requested.includes("/api/ggd?m=45574")) {
@@ -168,9 +169,9 @@ test("an upcoming card's board sets each bout's line on its own fighters, fills 
   db.prepare("UPDATE fights SET f1_id = f2_id, f2_id = f1_id, f1_name = f2_name, f2_name = f1_name WHERE id = ?").run(live);
   assert.deepEqual((await served()).f1.map((price: { line: string }) => price.line), ["+132", "+150"]);
   db.prepare("UPDATE fights SET f1_id = f2_id, f2_id = f1_id, f1_name = f2_name, f2_name = f1_name WHERE id = ?").run(live);
-  // In fight week the board is read every 15 minutes: books three hours old are no offer.
+  // In fight week the board is read every five minutes: books twenty minutes old are no offer.
   const booksRow = db.prepare("SELECT books_json FROM odds WHERE fight_id = ?").get(live) as { books_json: string };
-  db.prepare("UPDATE odds SET books_json = json_set(books_json, '$.at', ?) WHERE fight_id = ?").run(Date.now() - 3 * 3_600_000, live);
+  db.prepare("UPDATE odds SET books_json = json_set(books_json, '$.at', ?) WHERE fight_id = ?").run(Date.now() - 20 * 60_000, live);
   assert.equal(await served(), undefined);
   db.prepare("UPDATE odds SET books_json = ? WHERE fight_id = ?").run(booksRow.books_json, live);
   assert.deepEqual(line(over), { f1_open: "-280", f1_close: "-300", f2_open: "+230", f2_close: "+250", source_url: "https://www.bestfightodds.com/fighters/first-one-1" });
@@ -209,7 +210,7 @@ test("an upcoming card's board sets each bout's line on its own fighters, fills 
 
 test("Kalshi prices a bout no book has, on its own fighters, never replaces a book's line, and lists bouts we can't match", async (t) => {
   // Its chart is the only request: an empty one.
-  t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ candlesticks: [] })));
+  mockFetch(t, async () => new Response(JSON.stringify({ candlesticks: [] })));
   const eventId = "face0000000000k1", [open, priced, misspelt, thin] = ["face0000000000k2", "face0000000000k3", "face0000000000k4", "face0000000000kb"];
   const unmatched = getMeta("odds_unmatched");
   t.after(() => {
@@ -298,4 +299,41 @@ test("Kalshi prices a bout no book has, on its own fighters, never replaces a bo
   db.prepare("UPDATE events SET date=date('now','-2 days') WHERE id=?").run(eventId);
   assert.ok(!unmatchedSourceBouts().items.some(item => item.subtitle?.startsWith("UFC Kalshi fixture")),
     "an overdue card needs results, not a fight-week odds alert");
+});
+
+test("a known card publishes every current price before looking up opens, even when a chart fails", async t => {
+  const eventId = "face0000000000d1", one = "face0000000000d2", two = "face0000000000d3";
+  const url = "https://www.bestfightodds.com/events/ufc-board-fixture-9200";
+  const unmatched = getMeta("odds_unmatched");
+  t.after(() => {
+    setMeta("odds_unmatched", unmatched ?? "{}");
+    db.prepare("DELETE FROM odds WHERE fight_id IN (?, ?)").run(one, two);
+    db.prepare("DELETE FROM method_odds WHERE fight_id IN (?, ?)").run(one, two);
+    db.prepare("DELETE FROM fights WHERE event_id = ?").run(eventId);
+    db.prepare("DELETE FROM events WHERE id = ?").run(eventId);
+  });
+  db.prepare("INSERT INTO events (id, name, date, complete, bfo_url) VALUES (?, 'UFC fixture', date('now'), 0, ?)").run(eventId, url);
+  const add = db.prepare(`INSERT INTO fights (id, event_id, ord, weight_class, f1_id, f2_id, f1_name, f2_name)
+    VALUES (?, ?, ?, 'Lightweight', ?, ?, ?, ?)`);
+  add.run(one, eventId, 0, "a1", "a2", "Jiri Prochazka", "Navajo Stirling");
+  add.run(two, eventId, 1, "b1", "b2", "First Example", "Second Test");
+  const html = board("fighters");
+  const rows = html.slice(html.indexOf("<tbody>") + 7, html.indexOf("</tbody>"));
+  const extra = rows.replaceAll("45574", "45575").replaceAll("Prochazka", "Example").replace("Jiri Example", "First Example")
+    .replace("Navajo Stirling", "Second Test");
+  const empty = '<tr class="pr"><th scope="row">Prochazka wins by submission</th><td class="but-sip" data-li="[1,45574,9,1]"></td></tr>';
+  const requests: string[] = [];
+  let atFirstChart: unknown;
+  mockFetch(t, async (input: string | URL | Request) => {
+    const request = String(input);
+    requests.push(request);
+    if (request === url) return new Response(html.replace("</tbody>", empty + extra + "</tbody>"));
+    atFirstChart ??= db.prepare(`SELECT o.f1_close, json_extract(m.markets_json, '$.f1.ko.prices[0].line') AS ko
+      FROM odds o JOIN method_odds m ON m.fight_id = o.fight_id WHERE o.fight_id IN (?, ?)`).all(one, two)
+      .map(row => [row.f1_close, row.ko]);
+    return new Response("unreadable chart");
+  });
+  await syncMethodOddsForEvent(eventId);
+  assert.deepEqual(atFirstChart, [["+132", "+250"], ["+132", "+250"]]);
+  assert.deepEqual(requests, [url, "https://www.bestfightodds.com/api/ggd?m=45574&p=1", "https://www.bestfightodds.com/api/ggd?m=45575&p=1"]);
 });

@@ -3,6 +3,52 @@
 Measure first, then change what the measurement points at. This page records
 the targets, how to measure against them, and the last measured results.
 
+## Upcoming sportsbook odds (2026-12-13)
+
+Compared `8299192` with the board-first scheduler on dev-pc, Node 26.10.0.
+Used an isolated database with one 12-bout card tomorrow, a known board URL,
+no stored prices and cold indexes. Mocked HTTP with an indexed profile for
+each fighter, empty profile pages, one two-way line and one posted prop per
+bout on the board. Advanced a simulated clock by the HTTP queue's actual
+delays. These are request counts and minimum pacing delays, excluding
+network and parser time.
+
+| Measure | Before | After |
+| --- | ---: | ---: |
+| Requests before the board | 27 | 0 |
+| Pacing delay until all current lines and props, valid charts | 51 s | 0 s |
+| Total requests, valid opening charts | 52 | 25 |
+| Total requests, unreadable opening charts | 40 | 13 |
+
+Both versions stored all 12 lines and props in both runs, plus 12 openers
+when the charts answered. The first board response now publishes all the
+current prices. Each valid opener still costs two chart reads. If the first
+chart is unreadable, the second is skipped. A split or unknown board can
+still require the index and more event pages. The one-second host gap and
+rate-limit cooldowns are unchanged.
+
+## Feedback time for archive tests (2026-12-13)
+
+Node 26.10.0 on dev-pc, same nightly development snapshot. Individual
+`node:test` durations in seconds, rounded. Before is the first part of the
+suite at `8299192`. After is a focused run of the same cases using
+`mockFetch`, which replaces HTTP pacing and retry sleeps while the network
+is mocked. The HTTP tests still exercise the actual delays.
+
+| Case | Before | After |
+| --- | ---: | ---: |
+| Anti-doping refresh, correction and rollover | 33.25 | 2.84 |
+| Re-read final props on request | 16.69 | 10.52 |
+| One bad board alongside one readable board | 5.03 | 0.06 |
+| Drop after two feed reads | 6.15 | 1.66 |
+| Verify an opponent with a missing middle name | 9.62 | 0.01 |
+
+These are single observations under varying local load. The baseline stopped
+after six minutes to release the shared slot, so there is no full-suite speed
+estimate. One queued run took 281 seconds including the wait and setup, with
+7.9 seconds in the test runner. Track the slot wait separately from test time
+before raising concurrency or changing memory limits.
+
 ## Opening a card and caching matchups (2026-12-13)
 
 Compared production builds of `7f7deb0` and this branch on dev-pc with Node
