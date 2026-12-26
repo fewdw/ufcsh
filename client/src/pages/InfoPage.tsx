@@ -102,12 +102,10 @@ export default function InfoPage() {
           </Section>
 
           <Section id="changelog">
-            <p><time dateTime="2026-12-14">December 14, 2026</time></p>
+            <p><time dateTime="2026-12-26">December 26, 2026</time></p>
             <ul>
-              <li>Restored missing post-fight bonuses and title belts on event cards.</li>
-              <li>Share a Stats leaderboard with your filters and fighter comparison intact.</li>
-              <li>Predict now shows estimated finish rounds for Verdict picks.</li>
-              <li>Editing and removing a prediction now have the same deadline.</li>
+              <li>Get fight cards, results and stats through the free UFC API. No key required.</li>
+              <li>Open More → API &amp; MCP to try all 16 endpoints and connect an AI agent.</li>
             </ul>
           </Section>
         </div>
