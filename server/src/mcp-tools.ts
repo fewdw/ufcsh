@@ -928,7 +928,7 @@ const paging = (limit: number) => ({ limit: count("Rows to return.", limit), off
 const yearArg = (description: string) => count(description, 2100, 1993);
 const schema = (properties: Record<string, any>, required: string[] = []): Tool["inputSchema"] => ({ type: "object", properties, required, additionalProperties: false });
 
-const TOOLS: Tool[] = [
+export const TOOLS: Tool[] = [
   {
     name: "search", title: "Search everything",
     description: "Find fighters, events, bouts, judges, referees, venues and locations by name, in one call. Forgives typos, word order and aliases (GSP, Aljo); \"a vs b\" finds bouts, \"a vs b 2\" a rematch. Rows marked approximate are close spellings, not exact matches. Start here when unsure what exists; for news use get_news.",
@@ -1054,7 +1054,7 @@ function invalid(schemaOf: Tool["inputSchema"], args: Args): string | null {
   for (const key of required) if (args[key] === undefined) return `${key} is required.`;
   for (const [key, value] of Object.entries(args)) {
     const rule = schemaOf.properties[key];
-    if (!rule) return `Unknown argument ${key}. Allowed: ${Object.keys(schemaOf.properties).join(", ") || "none"}.`;
+    if (!Object.hasOwn(schemaOf.properties, key)) return `Unknown argument ${key}. Allowed: ${Object.keys(schemaOf.properties).join(", ") || "none"}.`;
     const problem = invalidValue(key, rule, value);
     if (problem) return problem;
   }
@@ -1086,27 +1086,35 @@ function invalidValue(key: string, rule: any, value: unknown): string | null {
 
 const asText = (value: unknown) => JSON.stringify(value);
 
-export function createMcpServer(data: McpData, called: (tool: string) => void = () => {}): McpServer {
+/** Both transports share validation, public reads and a single ceiling on
+ * concurrent work. Only MCP fits answers to an agent's context budget. */
+export function createMcpServer(data: McpData, called: (tool: string) => void = () => {}) {
   let running = 0;
+  const busy = { status: 503, body: { error: "The server is busy. Retry in a few seconds." } };
+  const query = async (tool: Tool, given: Args, mcp = false) => {
+    const problem = invalid(tool.inputSchema, given);
+    if (problem) return { status: 400, body: { error: problem } };
+    if (running >= MAX_RUNNING) return busy;
+    if (mcp) called(tool.name);
+    running++;
+    try {
+      return { status: 200, body: await tool.run(given, data) };
+    } catch (err) {
+      if (err instanceof ToolProblem) return { status: 422, body: prune({ error: err.message, ...(err.details as object | undefined) }) };
+      if (err instanceof OverloadedError) return busy;
+      log("Public query failed:", tool.name, String(err));
+      return { status: 500, body: { error: `${tool.name} failed on the server. Retry, or try another tool.` } };
+    } finally { running--; }
+  };
   const call = async (name: string, args: Args): Promise<ToolResult> => {
     const tool = TOOLS.find(item => item.name === name)!;
     // Some models fill every optional argument, with null for the unused.
     const given = Object.fromEntries(Object.entries(args).filter(([, value]) => value !== null));
-    const problem = invalid(tool.inputSchema, given);
-    if (problem) return { text: problem, isError: true };
-    if (running >= MAX_RUNNING) return { text: "The server is busy. Retry in a few seconds.", isError: true };
-    called(name);
-    running++;
-    try {
-      return { text: asText(fitted(await tool.run(given, data))), isError: false };
-    } catch (err) {
-      if (err instanceof ToolProblem) return { text: asText(prune({ error: err.message, ...(err.details as object | undefined) })), isError: true };
-      if (err instanceof OverloadedError) return { text: "The server is busy. Retry in a few seconds.", isError: true };
-      log("MCP tool failed:", name, String(err));
-      return { text: `${name} failed on the server. Retry, or try another tool.`, isError: true };
-    } finally { running--; }
+    const { status, body } = await query(tool, given, true);
+    if (status === 200) return { text: asText(fitted(body)), isError: false };
+    return { text: status === 422 ? asText(body) : (body as { error: string }).error, isError: true };
   };
-  return {
+  const server: McpServer = {
     info: { name: "ufc.sh", title: "UFC.sh", version: "1.0.0" },
     instructions: INSTRUCTIONS,
     tools: TOOLS.map(({ name, title, description, inputSchema }) => ({
@@ -1115,4 +1123,5 @@ export function createMcpServer(data: McpData, called: (tool: string) => void = 
     })),
     call,
   };
+  return { ...server, query };
 }

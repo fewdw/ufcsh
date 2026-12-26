@@ -9,6 +9,7 @@ import type { CommentStore } from "./comments.ts";
 import type { ErrorList } from "./error-log.ts";
 import { SLOW_MAX_HOURS } from "./slow-log.ts";
 import { isTrafficRange, type TrafficRange } from "./traffic-history.ts";
+import { parseLimits, type ApiActivity } from "./api-activity.ts";
 import { reportFailure } from "./request-failures.ts";
 
 /** A bout the panel can release rounds for: everything on a card being fought
@@ -26,6 +27,7 @@ export type AdminHandlerOptions = {
   report: () => Promise<unknown>;
   runAction: (action: string, target: string, actor: string) => Promise<unknown>;
   /** Live server health and traffic for the dashboard. */
+  activity?: ApiActivity;
   metrics?: () => unknown;
   /** Traffic kept on disk across restarts, for one time range. */
   traffic?: (range: TrafficRange) => unknown;
@@ -150,7 +152,7 @@ export function createAdminHandler(options: AdminHandlerOptions) {
         : liveFight ? ["PUT"]
         : flag || moderated || commenter ? ["PUT"]
         : route === "bugs/action" || route === "errors/clear" ? ["POST"]
-        : route === "news-ai" ? ["GET", "HEAD", "PUT"]
+        : route === "news-ai" || route === "api-usage" ? ["GET", "HEAD", "PUT"]
         : ["GET", "HEAD"];
       if (!allowed.includes(req.method ?? "")) {
         res.setHeader("Allow", allowed.join(", "));
@@ -185,6 +187,14 @@ export function createAdminHandler(options: AdminHandlerOptions) {
           if (!limiter.allow(`admins:${email}`, 20, 0.2)) throw new ScoringError(429, "Too many changes. Try again shortly.");
           send({ admins: admins.remove(url.searchParams.get("email")) });
         } else send({ admins: admins.list() });
+      }
+      else if (route === "api-usage" && options.activity) {
+        if (req.method === "PUT") {
+          const limits = parseLimits(await readBody(req));
+          if (!limits) throw new ScoringError(400, "Use whole numbers from 1 to 500 per second and 1 to 5000 per burst.");
+          options.activity.update(limits);
+        }
+        send(options.activity.snapshot());
       }
       else if (route === "news-ai") {
         if (!newsAi) throw new ScoringError(404, "Not found.");

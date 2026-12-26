@@ -80,6 +80,7 @@ export default function InfoPage() {
           </Section>
 
           <Section id="privacy">
+            <p>The public API and MCP keep recent query parameters in memory for up to an hour so administrators can see usage and diagnose problems. Keep private information out of queries.</p>
             <p>Signed out: visits are counted anonymously with a random ID kept in your browser, plus the linking site, device type and country. The ID is scrambled before it’s saved and deleted after 35 days; only daily totals stay. IP addresses aren’t stored.</p>
             <p>Signed in: you sign in with Google through <a href="https://clerk.com/legal/privacy" target="_blank" rel="noreferrer">Clerk</a>, which keeps your name, email and picture. I keep your username, picture and what you do here: scorecards, predictions, bets, comments and reports. Your profile, scorecards and comments are public.</p>
             <p>Google Calendar: if you connect it, I create one calendar named UFC in your Google account and only add, change and remove UFC cards in it. I can’t see or change your other calendars or events. Remove it from the calendar dialog, or take back access in your Google account, and it stops.</p>
@@ -101,12 +102,10 @@ export default function InfoPage() {
           </Section>
 
           <Section id="changelog">
-            <p><time dateTime="2026-12-14">December 14, 2026</time></p>
+            <p><time dateTime="2026-12-26">December 26, 2026</time></p>
             <ul>
-              <li>Restored missing post-fight bonuses and title belts on event cards.</li>
-              <li>Share a Stats leaderboard with your filters and fighter comparison intact.</li>
-              <li>Predict now shows estimated finish rounds for Verdict picks.</li>
-              <li>Editing and removing a prediction now have the same deadline.</li>
+              <li>Get fight cards, results and stats through the free UFC API. No key required.</li>
+              <li>Open More → API &amp; MCP to try all 16 endpoints and connect an AI agent.</li>
             </ul>
           </Section>
         </div>

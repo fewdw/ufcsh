@@ -94,6 +94,7 @@ test("malformed messages get a JSON-RPC error, not a crash", async () => {
   assert.equal(await code(rpc("tools/list", undefined, 1.5)), -32600);
   assert.equal(await code({ jsonrpc: "2.0", id: 1, method: "tools/list", params: [1] }), -32602);
   assert.equal(await code(rpc("tools/call", { name: "missing" })), -32602);
+  assert.equal(await code(rpc("tools/call", { name: { toString: null } })), -32602);
   assert.equal(await code(rpc("tools/call", { name: "echo", arguments: "x" })), -32602);
 });
 
@@ -524,6 +525,7 @@ test("arguments are checked, and nulls count as absent", async () => {
   assert.equal((await call("get_fighter", { fighter: JONES, fight_limit: null, include: null })).isError, false);
   assert.match((await call("get_fighter", {})).text, /fighter is required/);
   assert.match((await call("get_fighter", { fighter: JONES, nope: 1 })).text, /Unknown argument nope/);
+  assert.match((await call("get_events", { constructor: 1 })).text, /Unknown argument constructor/);
   assert.match((await call("get_fighter", { fighter: JONES, fight_limit: 9999 })).text, /fight_limit must be from 1 to 60/);
   assert.match((await call("get_fighter", { fighter: JONES, fight_limit: "5" })).text, /whole number/);
   assert.match((await call("get_fighter", { fighter: JONES, include: ["secrets"] })).text, /must be one of/);
