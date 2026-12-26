@@ -50,6 +50,16 @@ test("production HTTP uses workers, shared responses, validators and admin autho
   assert.equal(head.status, 200);
   assert.equal(await head.text(), "");
   assert.equal((await request(`/api/events/${events[0].id}`)).status, 200);
+  const cards = await request("/api/v1/events?when=past&limit=1");
+  assert.equal(cards.status, 200);
+  assert.equal(cards.headers.get("access-control-allow-origin"), "*");
+  assert.equal((await request("/api/v1/events?limit=1&when=past", { headers: { "If-None-Match": cards.headers.get("etag")! } })).status, 304);
+  const card = await request("/api/v1/event?event=" + (await cards.json()).events[0].id);
+  assert.equal(card.status, 200);
+  const fight = (await card.json()).fights[0];
+  const detail = await request("/api/v1/fight?include=tape,career_stats&fight=" + fight.fight_id);
+  assert.equal(detail.status, 200);
+  assert.ok((await detail.json()).tape);
   const missing = await request("/api/fighters/ffffffffffffffff");
   assert.equal(missing.status, 404);
   assert.equal(missing.headers.get("cloudflare-cdn-cache-control"), null, "an error is never held at the edge");

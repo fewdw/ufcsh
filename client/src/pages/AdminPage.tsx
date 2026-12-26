@@ -10,6 +10,7 @@ const AdminOverview = lazy(() => import("../components/AdminOverview"));
 const AdminErrors = lazy(() => import("../components/AdminErrors"));
 const AdminSlow = lazy(() => import("../components/AdminSlow"));
 const AdminTraffic = lazy(() => import("../components/AdminTraffic"));
+const AdminApi = lazy(() => import("../components/AdminApi"));
 const AdminServer = lazy(() => import("../components/AdminServer"));
 const AdminBugs = lazy(() => import("../components/AdminBugs"));
 const AdminLive = lazy(() => import("../components/AdminLive"));
@@ -26,7 +27,7 @@ const SECTIONS = [
   { id: "slow", label: "Slow requests", views: [] },
   { id: "people", label: "People", views: [["accounts", "Accounts"], ["comments", "Comments"], ["flags", "Flags"]] },
   { id: "data", label: "Data", views: [["bugs", "Bugs"], ["live", "Live rounds"]] },
-  { id: "traffic", label: "Traffic", views: [["visitors", "Visitors"], ["server", "Server"]] },
+  { id: "traffic", label: "Traffic", views: [["visitors", "Visitors"], ["server", "Server"], ["api", "API & MCP"]] },
   { id: "settings", label: "Settings", views: [] },
 ] as const satisfies readonly { id: string; label: string; views: readonly (readonly [string, string])[] }[];
 type TabId = (typeof SECTIONS)[number]["id"];
@@ -114,6 +115,7 @@ function AdminShell({ tab, view, onPlace }: { tab: TabId; view: string | null; o
           {view === "bugs" ? <AdminBugs /> : null}
           {view === "live" ? <AdminLive /> : null}
           {view === "visitors" ? <AdminTraffic /> : null}
+          {view === "api" ? <AdminApi /> : null}
           {view === "server" ? <AdminServer /> : null}
           {tab === "settings" ? <AdminSettings email={data.email} /> : null}
         </Suspense>
