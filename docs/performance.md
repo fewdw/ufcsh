@@ -3,6 +3,26 @@
 Measure first, then change what the measurement points at. This page records
 the targets, how to measure against them, and the last measured results.
 
+## Public JSON API (2026-12-26)
+
+On the VPS with Node 26.10.0, an isolated copy of the November 10 development
+seed, sync disabled and one production-mode query worker, waited for readiness
+and timed a loopback GET through reading the response body. For each example
+in the OpenAPI document, compare the first request to the sixth fastest of
+ten immediate repeats. Worker startup and external network time are excluded.
+
+| Operation | First request (ms) | Cached repeat (ms) |
+| --- | ---: | ---: |
+| Search | 48.4 | 2.5 |
+| Fighter | 89.4 | 2.3 |
+| Event | 27.8 | 1.9 |
+| Fight | 93.7 | 2.0 |
+| Wins leaderboard | 228.8 | 1.8 |
+
+The preview runs without workers. Its first search and fighter reads included
+cold index setup and took 4.9 and 3.0 seconds respectively. The normal query
+worker warms those indexes before readiness.
+
 ## Upcoming sportsbook odds (2026-12-13)
 
 Compared `8299192` with the board-first scheduler on dev-pc, Node 26.10.0.

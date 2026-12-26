@@ -16,6 +16,7 @@ export function pageRouteGroup(pathname: string): string | null {
   if (/^\/locations\/[^/]+$/.test(pathname)) return "page_location";
   if (pathname === "/roster") return "page_roster";
   if (pathname === "/news") return "page_news";
+  if (pathname === "/api" || pathname === "/api/") return "page_api";
   if (pathname === "/info") return "page_info";
   if (pathname === "/admin" || pathname === "/admin/bugs") return "page_admin";
   if (pathname === "/sign-in" || pathname.startsWith("/sign-in/")) return "page_sign_in";
@@ -57,8 +58,9 @@ export function routeGroup(pathname: string): string {
   if (pathname === "/api/search") return "search";
   if (pathname === "/healthz" || pathname === "/readyz") return "health";
   if (pathname === "/api/status" || pathname === "/api/metrics") return "monitoring";
+  if (pathname === "/api/v1" || pathname.startsWith("/api/v1/")) return "public_api";
   if (pathname === "/mcp") return "mcp";
-  if (pathname.startsWith("/api/")) return "api_other";
+  if (pathname.startsWith("/api/") && pathname !== "/api/") return "api_other";
   if (pathname.startsWith("/assets/")) return "assets";
   return pageRouteGroup(pathname) ?? "page_other";
 }

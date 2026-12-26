@@ -45,6 +45,7 @@ const LocationsPage = page(pages.directories, module => module.LocationsPage);
 const AwardsPage = page(pages.directories, module => module.AwardsPage);
 const ControversialPage = page(pages.controversial, module => module.default);
 const LocationPage = page(pages.venue, module => module.LocationPage);
+const ApiPage = page(pages.api, module => module.default);
 const InfoPage = page(pages.info, module => module.default);
 const RosterPage = page(pages.roster, module => module.default);
 const NewsPage = page(pages.news, module => module.default);
@@ -334,6 +335,7 @@ export default function App() {
           {/* Both moved into the profile. */}
           <Route path="/leaderboards" element={<Navigate to="/profiles/me?tab=leaderboards" replace />} />
           <Route path="/report" element={<Navigate to="/profiles/me" replace />} />
+          <Route path="/api" element={<ApiPage />} />
           <Route path="/info" element={<InfoPage />} />
           <Route path="/sign-in/*" element={<AuthPage mode="sign-in" />} />
           <Route path="/sign-up/*" element={<AuthPage mode="sign-up" />} />

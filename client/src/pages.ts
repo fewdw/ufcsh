@@ -28,6 +28,7 @@ export const pages = {
   venue: loader(() => import("./pages/VenuePage")),
   directories: loader(() => import("./pages/DirectoryPages")),
   controversial: loader(() => import("./pages/ControversialPage")),
+  api: loader(() => import("./pages/ApiPage")),
   info: loader(() => import("./pages/InfoPage")),
   roster: loader(() => import("./pages/RosterPage")),
   news: loader(() => import("./pages/NewsPage")),
@@ -47,6 +48,7 @@ export function pageFor(pathname: string): PageLoader | null {
   if (pathname.startsWith("/venues/") || pathname.startsWith("/locations/")) return pages.venue;
   if (pathname === "/officials" || pathname === "/venues" || pathname === "/locations" || pathname === "/awards") return pages.directories;
   if (pathname === "/controversial") return pages.controversial;
+  if (pathname === "/api") return pages.api;
   if (pathname === "/info") return pages.info;
   if (pathname === "/roster") return pages.roster;
   if (pathname === "/news") return pages.news;

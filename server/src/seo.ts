@@ -61,6 +61,7 @@ const STATIC_PAGES: Record<string, { title: string; description: string }> = {
   "/awards": { title: "MMA Awards: Fighter, Fight & Knockout of the Year | ufc.sh", description: "Sherdog's year-end awards since 2008: Fighter, Breakthrough and Comeback Fighter of the Year, and Fight, Knockout, Submission and Upset of the Year." },
   "/news": { title: "UFC News: Latest from Every Outlet | ufc.sh", description: "The latest UFC news from MMA Fighting, Sherdog, BBC Sport, The Guardian and more, in one list: top stories first, every headline linked to its source." },
   "/roster": { title: "UFC Roster Changes: Signings & Releases | ufc.sh", description: "Fighters the UFC has recently signed and recently released, with division, record and date." },
+  "/api": { title: "UFC API & MCP | ufc.sh", description: "Explore the free UFC data API. Get fight cards, results, fighter statistics, rankings and live data as JSON or through MCP. No key required." },
   "/info": { title: "About | ufc.sh", description: "UFC data for hardcore fans. About, shortcuts, community rules, privacy, support and the latest changes." },
 };
 

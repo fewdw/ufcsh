@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { ApiActivity, DEFAULT_LIMITS } from "./api-activity.ts";
 import { AdminStore } from "./admins.ts";
 import { createAdminHandler, type AdminLiveFight } from "./admin-http.ts";
 import { ScoringError, ScoringStore, type ScoringFight } from "./scoring.ts";
@@ -39,7 +40,7 @@ async function fixture(t: any, options: { user?: string; email?: string | null; 
   const failures: string[] = [];
   let aiOn = true;
   const handler = createAdminHandler({
-    admins, scores, reports,
+    admins, scores, reports, activity: new ApiActivity(null, () => {}),
     report: options.report ?? (async () => ({ checks: [], generated_at: 1, sync: { last_tick_at: null, last_sync_error: null } })),
     runAction: async (action, target) => { actions.push(`${action}:${target}`); return { ok: true, message: "done" }; },
     canAct: () => true,
@@ -83,6 +84,7 @@ test("every admin route is closed to accounts that are not administrators", asyn
   as("stranger@example.com");
   for (const [route, init] of [
     ["bugs", {}], ["admins", {}], ["live", {}],
+    ["api-usage", {}], ["api-usage", { method: "PUT" }],
     ["flags", {}], ["metrics", {}], ["news-ai", {}],
     ["news-ai", { method: "PUT", headers: { "Content-Type": "application/json" }, body: '{"on":false}' }],
     ["flags/00000000-0000-4000-8000-000000000000", { method: "PUT", headers: { "Content-Type": "application/json" }, body: '{"status":"resolved"}' }],
@@ -270,4 +272,17 @@ test("an unexpected failure is logged and kept for Admin → Errors; a worded re
   assert.equal((await request("bugs", { anonymous: true })).status, 401);
   assert.equal(failures.length, 1);
   assert.equal(logged.mock.callCount(), 1);
+});
+
+test("limit changes require an administrator and validate both transports atomically", async t => {
+  const { request } = await fixture(t);
+  const put = (body: unknown) => request("api-usage", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const limits = { ...DEFAULT_LIMITS, api: { burst: 12, perSecond: 3 } };
+  assert.equal((await put(limits)).status, 200);
+  for (const mcp of [undefined, { burst: 0, perSecond: 1 }, { burst: "3", perSecond: 1 }, { burst: 1, perSecond: 1.5 }, { burst: 1, perSecond: 501 }]) {
+    assert.equal((await put({ api: DEFAULT_LIMITS.api, mcp })).status, 400);
+  }
+  const response = await request("api-usage");
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  assert.deepEqual((await response.json()).limits, limits);
 });

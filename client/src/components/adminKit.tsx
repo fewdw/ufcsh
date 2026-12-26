@@ -135,6 +135,7 @@ const ROUTE_INFO: Record<string, { name: string; path: string }> = {
   page_location: { name: "Location pages", path: "/locations/:slug" },
   page_roster: { name: "Roster page", path: "/roster" },
   page_news: { name: "News page", path: "/news" },
+  page_api: { name: "API guide", path: "/api" },
   page_info: { name: "Info page", path: "/info" },
   page_admin: { name: "Admin page", path: "/admin" },
   page_sign_in: { name: "Sign in", path: "/sign-in/*" },
@@ -181,6 +182,8 @@ const ROUTE_INFO: Record<string, { name: string; path: string }> = {
   "rum_lcp_net_3g": { name: "Page drawn on 3G", path: "largest contentful paint, Chromium" },
   "rum_lcp_net_2g": { name: "Page drawn on 2G", path: "largest contentful paint, Chromium" },
   "rum_lcp_net_slow-2g": { name: "Page drawn on slow 2G", path: "largest contentful paint, Chromium" },
+  public_api: { name: "Public API", path: "/api/v1/*" },
+  mcp: { name: "MCP", path: "/mcp" },
   api_other: { name: "Other API", path: "/api/*" },
 };
 
