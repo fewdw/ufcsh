@@ -69,6 +69,24 @@ estimate. One queued run took 281 seconds including the wait and setup, with
 7.9 seconds in the test runner. Track the slot wait separately from test time
 before raising concurrency or changing memory limits.
 
+## Client test processes (2026-12-29)
+
+On dev-pc with Node 26.10.0, time the client test command directly with
+`/usr/bin/time` and add user and system time for CPU cost. Medians of three
+runs across 48 files and 220 tests, under varying load:
+
+| Mode | CPU seconds | Elapsed seconds |
+| --- | ---: | ---: |
+| Process per file | 16.41 | 3.89 |
+| One process, real snapshot timers | 6.76 | 4.99 |
+| One process, mock snapshot timers | 6.52 | 3.10 |
+
+The eight 230 ms waits overlapped other files when isolated. In one process
+they ran in sequence. The tests now run the pending callbacks explicitly.
+Files share globals and module state, so restore any mocks and check order
+dependence with `node --test --test-isolation=none --test-randomize tests/*.test.ts`
+from `client/`. For a comparison in separate processes, omit both flags.
+
 ## Opening a card and caching matchups (2026-12-13)
 
 Compared production builds of `7f7deb0` and this branch on dev-pc with Node
