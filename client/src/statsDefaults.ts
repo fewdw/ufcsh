@@ -3,94 +3,101 @@
  *  before the page is opened. */
 import { readPreference } from "./preferences.ts";
 
-export type Method = "all" | "ko" | "sub" | "finish" | "decision" | "unanimous" | "majority" | "split" | "dq";
-export type Metric = "total" | "percent";
+const METHODS = ["all", "ko", "sub", "finish", "decision", "unanimous", "majority", "split", "dq"] as const;
+const METRICS = ["total", "percent"] as const;
+export type Method = typeof METHODS[number];
+export type Metric = typeof METRICS[number];
+export const ROW_COUNTS = Array.from({ length: 15 }, (_, index) => String((index + 1) * 10));
+const YEARS = ["all", ...Array.from({ length: new Date().getUTCFullYear() - 1992 }, (_, index) => String(1993 + index))];
 
-export type StatsSettings = {
+// A link can supply any string. Use the same choices for runtime validation
+// and the types used by each leaderboard's controls.
+const OPTIONS = {
   // shared by every card
-  statsSince: string;
-  statsUntil: string;
-  minimumFights: "1" | "3" | "5" | "10" | "15" | "20";
-  minimumSample: "1" | "3" | "5" | "10" | "15";
-  limit: string;
-  boutType: "all" | "title" | "nonTitle";
-  cardPosition: "all" | "main" | "undercard";
-  scheduledRounds: "all" | "3" | "5";
+  statsSince: YEARS,
+  statsUntil: YEARS,
+  minimumFights: ["1", "3", "5", "10", "15", "20"],
+  minimumSample: ["1", "3", "5", "10", "15"],
+  limit: ROW_COUNTS,
+  boutType: ["all", "title", "nonTitle"],
+  cardPosition: ["all", "main", "undercard"],
+  scheduledRounds: ["all", "3", "5"],
   // Record
-  recordGroup: "bouts" | "wins" | "losses";
-  boutsMode: "total" | "span" | "titleFights" | "mainEvents" | "bonuses" | "divisions";
-  bonusKind: "all" | "performance" | "fotn";
-  bonusMetric: Metric;
-  winsMode: "total" | "streak" | "titleWins" | "titleDefenses" | "championWins" | "divisions" | "ageAtWin";
-  winsByMethod: Method;
-  winsByMetric: Metric;
-  winsPercentOf: "allFights" | "allWins" | "finishWins" | "decisionWins";
-  streakKind: "wins" | "unbeaten";
-  streakByMethod: Method;
-  streakWhen: "longest" | "current";
-  titleWinMethod: Method;
-  titleWinsMetric: Metric;
-  defenseScope: "total" | "consecutive";
-  titleDefenseMethod: Method;
-  titleDefenseMetric: Metric;
-  championScope: "ever" | "current";
-  championWinMethod: Method;
-  championWinsMetric: Metric;
-  divisionWinMethod: Method;
-  ageEnd: "youngest" | "oldest";
-  lossesMode: "total" | "streak" | "titleLosses" | "failedTitleDefenses" | "divisions";
-  lossesByMethod: Method;
-  lossesByMetric: Metric;
-  lossesPercentOf: "allFights" | "allLosses" | "finishLosses" | "decisionLosses";
-  lossStreakMethod: Method;
-  titleLossMethod: Method;
-  titleLossesMetric: Metric;
-  failedDefenseMethod: Method;
-  failedDefenseMetric: Metric;
-  divisionLossMethod: Method;
+  recordGroup: ["bouts", "wins", "losses"],
+  boutsMode: ["total", "span", "titleFights", "mainEvents", "bonuses", "divisions"],
+  bonusKind: ["all", "performance", "fotn"],
+  bonusMetric: METRICS,
+  winsMode: ["total", "streak", "titleWins", "titleDefenses", "championWins", "divisions", "ageAtWin"],
+  winsByMethod: METHODS,
+  winsByMetric: METRICS,
+  winsPercentOf: ["allFights", "allWins", "finishWins", "decisionWins"],
+  streakKind: ["wins", "unbeaten"],
+  streakByMethod: METHODS,
+  streakWhen: ["longest", "current"],
+  titleWinMethod: METHODS,
+  titleWinsMetric: METRICS,
+  defenseScope: ["total", "consecutive"],
+  titleDefenseMethod: METHODS,
+  titleDefenseMetric: METRICS,
+  championScope: ["ever", "current"],
+  championWinMethod: METHODS,
+  championWinsMetric: METRICS,
+  divisionWinMethod: METHODS,
+  ageEnd: ["youngest", "oldest"],
+  lossesMode: ["total", "streak", "titleLosses", "failedTitleDefenses", "divisions"],
+  lossesByMethod: METHODS,
+  lossesByMetric: METRICS,
+  lossesPercentOf: ["allFights", "allLosses", "finishLosses", "decisionLosses"],
+  lossStreakMethod: METHODS,
+  titleLossMethod: METHODS,
+  titleLossesMetric: METRICS,
+  failedDefenseMethod: METHODS,
+  failedDefenseMetric: METRICS,
+  divisionLossMethod: METHODS,
   // Finishing
-  finishMode: "count" | "speed" | "fightTime" | "cageTime";
-  finishDirection: "given" | "taken";
-  speedScope: "average" | "single";
-  roundFinishMethod: "ko" | "sub" | "finish";
-  roundFinishRound: "all" | "1" | "2" | "3" | "4" | "5" | "1-3" | "4-5";
-  roundFinishMetric: Metric;
-  roundFinishPercentOf: "allFights" | "allResults" | "methodResults" | "roundResults";
-  fightTimeOrder: "shortest" | "longest";
+  finishMode: ["count", "speed", "fightTime", "cageTime"],
+  finishDirection: ["given", "taken"],
+  speedScope: ["average", "single"],
+  roundFinishMethod: ["ko", "sub", "finish"],
+  roundFinishRound: ["all", "1", "2", "3", "4", "5", "1-3", "4-5"],
+  roundFinishMetric: METRICS,
+  roundFinishPercentOf: ["allFights", "allResults", "methodResults", "roundResults"],
+  fightTimeOrder: ["shortest", "longest"],
   // Output
-  actionType: "significantStrikes" | "totalStrikes" | "headStrikes" | "bodyStrikes" | "legStrikes" | "distanceStrikes" | "clinchStrikes" | "groundStrikes" | "takedowns" | "knockdowns" | "submissions" | "control";
-  actionDirection: "given" | "taken";
-  actionMode: "perFight" | "perRound" | "per15" | "perMinute" | "total" | "single";
-  actionBasis: "scored" | "attempted" | "differential" | "percent";
-  actionMinimumAttempts: "1" | "3" | "5" | "10" | "20" | "50";
+  actionType: ["significantStrikes", "totalStrikes", "headStrikes", "bodyStrikes", "legStrikes", "distanceStrikes", "clinchStrikes", "groundStrikes", "takedowns", "knockdowns", "submissions", "control"],
+  actionDirection: ["given", "taken"],
+  actionMode: ["perFight", "perRound", "per15", "perMinute", "total", "single"],
+  actionBasis: ["scored", "attempted", "differential", "percent"],
+  actionMinimumAttempts: ["1", "3", "5", "10", "20", "50"],
   // Context
-  contextMode: "opposition" | "championsFaced" | "streakBreakers" | "bounceBack" | "rematches" | "returns" | "durability";
-  oppositionScope: "beaten" | "faced";
-  oppositionSource: "ufc" | "all";
-  oppositionWhen: "atTime" | "today";
-  rematchMetric: "rate" | "revenge";
-  returnWindow: "quick" | "layoff";
+  contextMode: ["opposition", "championsFaced", "streakBreakers", "bounceBack", "rematches", "returns", "durability"],
+  oppositionScope: ["beaten", "faced"],
+  oppositionSource: ["ufc", "all"],
+  oppositionWhen: ["atTime", "today"],
+  rematchMetric: ["rate", "revenge"],
+  returnWindow: ["quick", "layoff"],
   // Market
-  bettingMode: "underdog" | "favorite" | "aboveExpectation" | "roi" | "avgLine";
-  underdogMetric: "wins" | "rate" | "biggest";
-  favoriteMetric: "rate" | "losses";
+  bettingMode: ["underdog", "favorite", "aboveExpectation", "roi", "avgLine"],
+  underdogMetric: ["wins", "rate", "biggest"],
+  favoriteMetric: ["rate", "losses"],
   // Fights: bouts, judges and referees
-  fightsGroup: "fights" | "judges" | "referees";
-  fightsMode: "disputed" | "controversial" | "upsets" | "action" | "fastest";
-  controversyMeasure: "closest" | "robbery" | "rounds" | "stats";
-  fightsAction: "total" | "perMinute";
-  fastestMethod: "finish" | "ko" | "sub";
-  judgesMode: "agreement" | "dissents" | "splits" | "cards" | "leanings";
-  judgeLeaning: "control" | "takedowns" | "damage" | "pressure" | "submissions" | "ground" | "stats" | "strikes" | "controlLead" | "home" | "fans";
-  refereesMode: "finishRate" | "stoppageTime" | "bouts";
-  officialsOrder: "high" | "low";
+  fightsGroup: ["fights", "judges", "referees"],
+  fightsMode: ["disputed", "controversial", "upsets", "action", "fastest"],
+  controversyMeasure: ["closest", "robbery", "rounds", "stats"],
+  fightsAction: ["total", "perMinute"],
+  fastestMethod: ["finish", "ko", "sub"],
+  judgesMode: ["agreement", "dissents", "splits", "cards", "leanings"],
+  judgeLeaning: ["control", "takedowns", "damage", "pressure", "submissions", "ground", "stats", "strikes", "controlLead", "home", "fans"],
+  refereesMode: ["finishRate", "stoppageTime", "bouts"],
+  officialsOrder: ["high", "low"],
   // Fighter cards read either way where the server offers it
-  recordOrder: "high" | "low";
-  finishingOrder: "high" | "low";
-  outputOrder: "high" | "low";
-  contextOrder: "high" | "low";
-  marketOrder: "high" | "low";
-};
+  recordOrder: ["high", "low"],
+  finishingOrder: ["high", "low"],
+  outputOrder: ["high", "low"],
+  contextOrder: ["high", "low"],
+  marketOrder: ["high", "low"],
+} as const;
+export type StatsSettings = { -readonly [K in keyof typeof OPTIONS]: typeof OPTIONS[K][number] };
 
 export const DEFAULT_SETTINGS: StatsSettings = {
   statsSince: "all",
@@ -189,14 +196,14 @@ export function statsRequest(view: StatsView): string {
 }
 
 /** Saved board options over this release's defaults: an option added since
- *  starts at its default, and the server answers an unknown value with its own
- *  default, so a renamed option cannot break a saved board. */
+ *  starts at its default, as does one that no longer exists. */
 export function parseStatsSettings(value: unknown): StatsSettings | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const merged: Record<string, string> = { ...DEFAULT_SETTINGS };
   for (const key of Object.keys(DEFAULT_SETTINGS)) {
     const saved = (value as Record<string, unknown>)[key];
-    if (typeof saved === "string") merged[key] = saved;
+    const allowed: readonly string[] = OPTIONS[key as keyof StatsSettings];
+    if (typeof saved === "string" && allowed.includes(saved)) merged[key] = saved;
   }
   return merged as StatsSettings;
 }

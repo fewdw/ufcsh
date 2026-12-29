@@ -36,9 +36,15 @@ test("a finished card read again marks its fighters' records stale only when a r
 
   storeEventDetail(card("win", "loss"));
   assert.equal(stale(), true, "the read that completes the card");
+  const award = card("win", "loss");
+  award.fights[0].bonuses = { perf: true, fotn: true };
+  storeEventDetail(award);
+  const flags = () => Object.values(db.prepare("SELECT perf_bonus, fotn_bonus FROM fights WHERE id = ?").get(fightId)!);
   storeEventDetail(card("win", "loss"));
+  assert.deepEqual(flags(), [1, 1], "a stale blank page keeps a confirmed double bonus");
   assert.equal(stale(), false, "the same card again, as every live refresh reads it");
   storeEventDetail(card("nc", "nc"));
+  assert.deepEqual(flags(), [0, 0], "an overturned result does not inherit the awards");
   assert.equal(stale(), true, "a result overturned afterwards");
 });
 

@@ -231,8 +231,7 @@ export class PredictionStore {
         { fighterId: fight.f1_id, name: fight.f1_name },
         { fighterId: fight.f2_id, name: fight.f2_name },
       ],
-      /** Once the result is out the pick is part of the fan's record. */
-      removable: !fightIsComplete(fight),
+      removable: window.open,
       rules: PREDICTION_RULES, maxPoints: PREDICTION_MAX, fight };
   }
   summary(id: string) {
@@ -328,16 +327,12 @@ export class PredictionStore {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const status = this.status(id);
-      // A pick can be taken back while the bout has no official result. Once
-      // the result is published it stays on the fan's record: a profile's
-      // accuracy would mean nothing if a wrong call could be deleted after it
-      // was settled.
-      if (remove ? !status.removable : !status.open) {
+      // A pending result can already be apparent to viewers. Every change,
+      // including removal from a profile, closes at the same deadline.
+      if (!status.open) {
         // Preserve the observed lock even though the attempted write fails.
         this.db.exec("COMMIT");
-        throw new ScoringError(409, remove
-          ? "This fight has a result. Your prediction stays on your record."
-          : status.reason);
+        throw new ScoringError(409, status.reason);
       }
       const old = this.db.prepare("SELECT revision FROM predictions WHERE fight_id = ? AND user_id = ?").get(id, user) as { revision: number } | undefined;
       if ((old?.revision ?? 0) !== input.revision) throw new ScoringError(409, "Your prediction changed in another tab. Reload before saving.");
@@ -421,6 +416,20 @@ export class PredictionStore {
     // not calls the fan got right or wrong.
     const settled = predictions.filter(row => row.result.state === "won" || row.result.state === "lost");
     const rate = (right: number, of: number) => ({ right, wrong: of - right, total: of, pct: of ? (right / of) * 100 : null });
+    // The deadline depends on other bouts. Load each card once, and only for
+    // pending picks on the page being shown.
+    const cards = new Map<string, PredictionContext>();
+    const removable = (row: typeof predictions[number]) => {
+      if (row.result.state !== "pending") return false;
+      const fight = fights.get(row.fightId)!;
+      let card = cards.get(fight.event_id);
+      if (!card) {
+        card = this.context(fight.id);
+        if (!card) return false;
+        cards.set(fight.event_id, card);
+      }
+      return card.eventOpen !== false && fightLock(this.db, { ...card, fight }, this.now()).open;
+    };
     return { total: predictions.length, offset, pageSize: 25,
       totals: { points: predictions.reduce((sum, row) => sum + (row.result.points ?? 0), 0),
         won: settled.filter(row => row.result.state === "won").length,
@@ -433,6 +442,6 @@ export class PredictionStore {
         method: rate(settled.filter(row => row.result.method > 0).length, settled.filter(row => row.pick.method != null).length),
         round: rate(settled.filter(row => row.result.round > 0).length, settled.filter(row => row.pick.round != null).length),
       },
-      predictions: predictions.slice(offset, offset + 25) };
+      predictions: predictions.slice(offset, offset + 25).map(row => ({ ...row, removable: removable(row) })) };
   }
 }

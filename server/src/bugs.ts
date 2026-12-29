@@ -45,6 +45,7 @@ import { BONUS_LABELS, PAY_REPORT_DAYS } from "./scrape/payouts.ts";
 import {
   fighterNames,
   forgetUfcPage,
+  missingBonuses,
   syncEventDetail,
   syncEventSegments,
   syncEventSchedules,
@@ -1605,6 +1606,21 @@ function upcomingWithoutSegment(): BugCheck {
   })));
 }
 
+function eventsWithoutBonuses(): BugCheck {
+  return check({
+    id: "event-bonuses",
+    group: "Fights & events",
+    label: "Completed cards missing bonus data",
+    description: "An award field is unread or a card since 2007 has no post-fight awards. UFCStats can post bonuses after the results. These cards are checked again every six hours.",
+    grade: item => (daysFrom(item.date) ?? 0) >= -1 ? "minor" : "must",
+  }, missingBonuses().map((event): BugItem => ({
+    key: event.id, title: event.name, date: event.date,
+    facts: [["Last event read", ago(event.detail_fetched_at)]],
+    links: [eventLink(event.id), { label: "UFCStats", href: `${UFCSTATS}/event-details/${event.id}` }],
+    actions: [{ id: "event", label: "Re-read event", target: event.id }],
+  })));
+}
+
 function staleEvents(): BugCheck {
   const rows = db.prepare(`
     SELECT e.id, e.name, e.date, e.detail_fetched_at,
@@ -2597,6 +2613,7 @@ export function bugReport(): { generated_at: number; sync: { last_tick_at: strin
     unexplainedNoContests(),
     recordMismatch(active),
     staleEvents(),
+    eventsWithoutBonuses(),
     untrustworthyFightStats(),
     careerStatGaps(),
     upcomingWithoutSegment(),

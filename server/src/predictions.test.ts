@@ -87,17 +87,33 @@ test("the opener follows its section's start, including a 5 PM section and 4:45 
   assert.equal(status(3, deadline).closesAt, null);
 });
 
-test("the 15-minute deadline blocks creation and edits while existing picks remain removable", t => {
-  const { store, bouts, clock } = fixture(t);
+test("the 15-minute deadline blocks creation, edits and profile removal", t => {
+  const { store, bouts, scores, clock } = fixture(t);
   const bout = bouts[0];
   const deadline = eventStart - 15 * 60_000;
   clock(deadline - 1);
   store.save(bout.id, "alice", pick(bout));
+  const profilePick = () => store.profile(scores.identity("alice").handle).predictions[0];
+  assert.equal(profilePick().removable, true);
   clock(deadline);
   assert.throws(() => store.save(bout.id, "bob", pick(bout)), /closed/);
   assert.throws(() => store.save(bout.id, "alice", pick(bout, { revision: 1 })), /closed/);
-  assert.equal(store.save(bout.id, "alice", { revision: 1 }, true).pick, null);
+  assert.throws(() => store.save(bout.id, "alice", { revision: 1 }, true), /closed/);
+  assert.equal(store.mine(bout.id, "alice").removable, false);
+  assert.equal(profilePick().removable, false);
+  assert.equal(profilePick().result.state, "pending");
   assert.equal(store.save(bouts[1].id, "alice", pick(bouts[1])).revision, 1);
+});
+
+test("the profile uses each bout's own lock on a partially closed card", t => {
+  const { store, scores, bouts } = fixture(t);
+  for (const bout of [bouts[2], bouts[3]]) store.save(bout.id, "alice", pick(bout));
+  bouts[0].detail_json = '{"type":"past"}';
+  const rows = store.profile(scores.identity("alice").handle).predictions;
+  assert.equal(rows.find(row => row.fightId === bouts[2].id)?.removable, false);
+  assert.equal(rows.find(row => row.fightId === bouts[3].id)?.removable, true);
+  assert.throws(() => store.save(bouts[2].id, "alice", { revision: 1 }, true), /closed/);
+  assert.equal(store.save(bouts[3].id, "alice", { revision: 1 }, true).pick, null);
 });
 
 test("points are flat, additive and never negative, whatever the odds said", t => {
@@ -170,7 +186,7 @@ test("picks survive corner swaps and profiles never double-credit", t => {
   assert.equal(store.profile(handle).totals.points, P.entry, "an official result correction replaces the points");
 });
 
-test("picks cannot be edited after locking even if the feed regresses, but remain removable", t => {
+test("picks cannot be edited or removed after locking even if the feed regresses", t => {
   const { store, bouts } = fixture(t);
   const bout = bouts[2];
   assert.equal(store.save(bout.id, "alice", pick(bout)).revision, 1);
@@ -185,7 +201,7 @@ test("picks cannot be edited after locking even if the feed regresses, but remai
   assert.equal(store.summary(bout.id).open, false);
   assert.throws(() => store.save(bout.id, "alice", pick(bout, { revision: 4 })), /closed/);
   assert.equal(store.mine(bout.id, "alice").pick?.round, 2);
-  assert.equal(store.save(bout.id, "alice", { revision: 4 }, true).pick, null);
+  assert.throws(() => store.save(bout.id, "alice", { revision: 4 }, true), /closed/);
 });
 
 test("validation rejects invalid picks and ignores forged legacy point and odds fields", t => {
@@ -250,7 +266,10 @@ test("prediction HTTP isolates ownership and enforces authentication, origin and
   assert.equal((await (await fetch(`${root}/api/profiles/${scores.identity("alice").handle}/predictions`)).json()).total, 1);
   bouts[0].detail_json = '{"type":"past"}';
   assert.equal((await fetch(url, { method: "PUT", headers, body: JSON.stringify(pick(bout, { revision: 1 })) })).status, 409);
-  assert.equal((await fetch(url, { method: "DELETE", headers, body: JSON.stringify({ revision: 1 }) })).status, 200);
+  assert.equal((await fetch(url, { method: "DELETE", headers, body: JSON.stringify({ revision: 1 }) })).status, 409);
+  bout.f1_outcome = "loss"; bout.f2_outcome = "win";
+  assert.equal(store.standings().get("alice")?.settled, 1);
+  assert.equal(store.standings().get("alice")?.winners, 0);
 });
 
 test("with no live results, a bout closes at its estimated start, so a past card never takes picks or bets", () => {

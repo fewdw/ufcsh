@@ -8,6 +8,7 @@ export const GROUPS: Group[] = [
     { href: "/news", label: "News", paths: ["/news"] },
     // Roster, Officials, Venues, Locations, Awards and Controversial, tabbed by `BrowseTabs`.
     { href: "/roster", label: "Browse", paths: ["/roster", "/officials", "/judges", "/referees", "/venues", "/locations", "/awards", "/controversial"] },
+    { href: "/api", label: "API & MCP", paths: ["/api"] },
   ] },
 ];
 

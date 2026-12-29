@@ -58,6 +58,8 @@ import { syncEventDetail, syncFightDetail, syncFighterBirthDate, refreshLiveEven
 import { boutOdds, LiveOddsService, ODDS_WARM_MS, scanUpcoming, upcomingBouts, type FinishedBout, type LiveBout } from "./polymarket.ts";
 import { PolymarketMarkets } from "./polymarket-markets.ts";
 import { RATE_LIMITED, allowAgents, createMcpHandler, rpcError } from "./mcp.ts";
+import { ApiActivity } from "./api-activity.ts";
+import { publicQuery } from "./public-api.ts";
 import { createMcpServer } from "./mcp-tools.ts";
 import { BackgroundRefresh } from "./background-refresh.ts";
 import { VersionCache } from "./version-cache.ts";
@@ -2459,7 +2461,9 @@ export function startApi(port: number): http.Server {
   // for up to five seconds: opening the board again within a minute reuses it.
   const BUG_BOARD_REUSE_MS = 60_000;
   let bugBoard: { at: number; report: Promise<any> } | null = null;
+  const activity = new ApiActivity(getMeta("public_api_limits"), value => setMeta("public_api_limits", value));
   const admin = createAdminHandler({
+    activity,
     admins: adminStore,
     scores: scoreStore,
     reports: reportStore,
@@ -2663,6 +2667,7 @@ export function startApi(port: number): http.Server {
   let lastSampleAt = performance.now();
   let latestGauges = { eventLoopP50Ms: 0, eventLoopP95Ms: 0, eventLoopMaxMs: 0, cpuPercent: 0 };
   const sampler = setInterval(() => {
+    activity.expire();
     const cpu = process.cpuUsage(lastCpu);
     const elapsedMs = performance.now() - lastSampleAt;
     lastCpu = process.cpuUsage();
@@ -2734,6 +2739,7 @@ export function startApi(port: number): http.Server {
     // Nothing is kept by a browser or Cloudflare unless its handler says so:
     // a personal answer that forgot its header must never be shared.
     res.setHeader("Cache-Control", "no-store");
+    let usage: { channel: "api" | "mcp"; name: string; args?: unknown; failed?: boolean } | undefined;
     res.on("finish", () => {
       if (res.statusCode >= 500) failures++;
       const pathname = (req.url ?? "/").split("?")[0];
@@ -2741,19 +2747,21 @@ export function startApi(port: number): http.Server {
       const key = routeGroup(pathname);
       const entry = latencies.get(key) ?? { count: 0, total_ms: 0, max_ms: 0 };
       const duration = performance.now() - started;
+      if (usage) activity.record(usage.channel, usage.name, usage.args, res.statusCode, duration, usage.failed);
+      const logPath = usage ? pathname : req.url ?? "/";
       observability.record(req.method ?? "OTHER", pathname, res.statusCode, duration / 1000, clientAddress(req), agentOf(req.headers["user-agent"]));
       // A 503 from /readyz is Docker's health probe while a release warms up,
       // not a reader's request that failed.
       if ((res.statusCode >= 500 || res.statusCode === 404) && pathname !== "/readyz") {
         const referer = req.headers.referer;
         trafficHistory.errors.record({
-          status: res.statusCode, method: req.method ?? "OTHER", path: req.url ?? "/", message: failureMessage(res),
+          status: res.statusCode, method: req.method ?? "OTHER", path: logPath, message: failureMessage(res),
           fromSite: typeof referer === "string" && referer.startsWith(`${SITE_URL}/`),
         });
       }
       if (!UNCOUNTED_ROUTES.has(key)) {
         trafficHistory.slow.record({
-          method: req.method ?? "OTHER", path: req.url ?? "/", route: key, status: res.statusCode, ms: duration, answerMs: answerTimes.get(res),
+          method: req.method ?? "OTHER", path: logPath, route: key, status: res.statusCode, ms: duration, answerMs: answerTimes.get(res),
         });
       }
       entry.count++; entry.total_ms += duration; entry.max_ms = Math.max(entry.max_ms, duration);
@@ -2829,16 +2837,47 @@ export function startApi(port: number): http.Server {
       if (!stopping && await comments(req, res, url)) return;
       if (!stopping && await admin(req, res, url)) return;
       const part = (i: number) => p.split("/")[i] ?? "";
+      if (p === "/api" || p === "/api/" || p === "/mcp") {
+        res.setHeader("Link", '</api/v1>; rel="service-desc"; type="application/json"');
+      }
+      if (p === "/api/v1" || p.startsWith("/api/v1/")) {
+        allowAgents(res);
+        res.setHeader("Access-Control-Expose-Headers", "Retry-After, ETag");
+        if (req.method === "OPTIONS") {
+          res.writeHead(204, { "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS", "Access-Control-Allow-Headers": "Accept, If-None-Match, Content-Type", "Access-Control-Max-Age": "86400" });
+          res.end();
+          return;
+        }
+        const endpoint = publicQuery(url);
+        usage = { channel: "api", name: endpoint.name, args: endpoint.args };
+        if (req.method !== "GET" && req.method !== "HEAD") {
+          res.setHeader("Allow", "GET, HEAD, OPTIONS");
+          return await sendJson(req, res, { error: "Use GET." }, 405);
+        }
+        if (stopping) return await sendJson(req, res, { error: "Server is restarting." }, 503);
+        const limit = activity.limits.api;
+        if (!limiter.allow(`${clientAddress(req)}:v1`, limit.burst, limit.perSecond)) {
+          res.setHeader("Retry-After", "1");
+          return await sendJson(req, res, { error: "Too many requests. Retry in one second." }, 429);
+        }
+        const value = await endpoint.answer(cache, mcpServer.query, limit);
+        answerTimes.set(res, performance.now() - started);
+        if (value.status === 503) res.setHeader("Retry-After", "5");
+        return sendRepresentation(req, res, value, "private, no-cache");
+      }
       if (p === "/mcp") {
         allowAgents(res);
+        if (req.method !== "OPTIONS") usage = { channel: "mcp", name: "unknown" };
         if (stopping) return await sendJson(req, res, rpcError(null, RATE_LIMITED, "Server is restarting. Retry in a few seconds."), 503);
-        // Each call may read several answers, and the agents of one provider
-        // share an address: a bucket of its own, wider per burst than per second.
-        if (!limiter.allow(`${clientAddress(req)}:mcp`, 60, 5)) {
-          res.setHeader("Retry-After", "5");
-          return await sendJson(req, res, rpcError(null, RATE_LIMITED, "Too many requests. Retry in a few seconds."), 429);
+        const limit = activity.limits.mcp;
+        if (req.method !== "OPTIONS" && !limiter.allow(`${clientAddress(req)}:mcp`, limit.burst, limit.perSecond)) {
+          res.setHeader("Retry-After", "1");
+          return await sendJson(req, res, rpcError(null, RATE_LIMITED, "Too many requests. Retry in one second."), 429);
         }
-        return await mcp(req, res);
+        return await mcp(req, res, (method, name, args, failed) => {
+          usage = { channel: "mcp", name: method === "tools/call" && typeof name === "string" ? name : method,
+            args: method === "tools/call" ? args : undefined, failed };
+        });
       }
       if (req.method !== "GET" && req.method !== "HEAD") {
         res.setHeader("Allow", "GET, HEAD");
@@ -2953,7 +2992,7 @@ export function startApi(port: number): http.Server {
         routes: Object.fromEntries([...latencies].map(([key, value]) => [key, { count: value.count, mean_ms: value.total_ms / value.count, max_ms: value.max_ms }])),
       });
       if (p === "/api/status") return await sendJson(req, res, status());
-      if (p.startsWith("/api/")) return await sendJson(req, res, { error: "not found" }, 404);
+      if (p.startsWith("/api/") && p !== "/api/") return await sendJson(req, res, { error: "not found" }, 404);
 
       if (p === "/robots.txt") return await sendText(req, res, robotsTxt(), "text/plain; charset=utf-8");
       // Chrome asks before prefetching a link through its private proxy.
@@ -2965,7 +3004,7 @@ export function startApi(port: number): http.Server {
         return sendRepresentation(req, res, value, "public, max-age=300", "application/xml; charset=utf-8");
       }
 
-      await serveStatic(req, res, p === "/" ? "/index.html" : p, cache);
+      await serveStatic(req, res, p === "/" ? "/index.html" : p === "/api/" ? "/api" : p, cache);
     } catch (err) {
       reportFailure(res, "request", err);
       if (!res.headersSent && !res.destroyed) {

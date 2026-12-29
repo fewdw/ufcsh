@@ -158,10 +158,11 @@ than waiting for that next bout's delayed round feed. A card whose expected
 start is over 36 hours old closes entirely even if its feed is incomplete.
 
 The source is the same UFCStats live feed used by the app, so real-world starts
-can precede the feed update. Every save and removal checks the latest stored
-card inside the write transaction. Observed locks persist in `prediction_locks`
-and never reopen if the feed regresses. The browser polls every three seconds;
-its displayed state does not authorize a write after a server lock.
+can precede the feed update. Creating, editing and removing a pick all close
+at the same deadline, even while its result is pending. Every save and
+removal checks the latest stored card inside the write transaction. Observed
+locks persist in `prediction_locks` and never reopen if the feed regresses.
+The server enforces the lock even if the browser still shows a remove button.
 
 ## Points (version 1)
 

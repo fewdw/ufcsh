@@ -202,9 +202,12 @@ export function cardFightSearch(search: string): string {
 }
 
 /** History-entry state (Back restores it) that a new visit starts from the
- *  reader's last choice, kept across reloads and releases. */
-export function useRememberedState<T>(name: string, fallback: T, parse?: (value: unknown) => T | undefined): [T, Dispatch<SetStateAction<T>>] {
-  const [value, setValue] = useHistoryState(name, () => readPreference(name, fallback, parse));
-  useEffect(() => { writePreference(name, value, fallback); }, [name, value, fallback]);
+ *  reader's last choice, kept across reloads and releases. A temporary value
+ *  from a shared link keeps this entry independent of saved preferences. */
+export function useRememberedState<T>(name: string, fallback: T, parse?: (value: unknown) => T | undefined, temporary?: T): [T, Dispatch<SetStateAction<T>>] {
+  const [value, setValue] = useHistoryState(name, () => temporary ?? readPreference(name, fallback, parse));
+  useEffect(() => {
+    if (temporary === undefined) writePreference(name, value, fallback);
+  }, [name, value, fallback, temporary]);
   return [value, setValue];
 }

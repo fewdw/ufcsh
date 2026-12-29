@@ -728,6 +728,7 @@ export type FighterBoard = {
 };
 
 export type StatsDashboard = {
+  selectedFighters: { id: string; name: string; photo_url: string | null }[];
   division: string;
   divisions: string[];
   years: number[];

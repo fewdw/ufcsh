@@ -102,7 +102,7 @@ export async function answerMcp(server: McpServer, message: unknown, header: (na
   if (method === "tools/call") {
     const name = params?.name;
     const args = params?.arguments ?? {};
-    if (typeof name !== "string" || !server.tools.some(tool => tool.name === name)) return { status: 200, body: rpcError(id, -32602, `Unknown tool: ${String(name)}`) };
+    if (typeof name !== "string" || !server.tools.some(tool => tool.name === name)) return { status: 200, body: rpcError(id, -32602, `Unknown tool: ${typeof name === "string" ? name : "expected a name"}`) };
     if (!isObject(args)) return { status: 200, body: rpcError(id, -32602, "arguments must be an object") };
     const { text, isError } = await server.call(name, args);
     return done({ content: [{ type: "text", text }], isError });
@@ -140,7 +140,7 @@ export function allowAgents(res: ServerResponse): void {
 }
 
 export function createMcpHandler(server: McpServer, send: (req: IncomingMessage, res: ServerResponse, data: unknown, status: number) => Promise<void>) {
-  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+  return async (req: IncomingMessage, res: ServerResponse, observe?: (method: string, name: unknown, args: unknown, failed: boolean) => void): Promise<void> => {
     if (!validOrigin(req.headers.origin)) return send(req, res, rpcError(null, -32600, "Invalid Origin"), 403);
     if (req.method === "OPTIONS") {
       res.writeHead(204, {
@@ -161,6 +161,10 @@ export function createMcpHandler(server: McpServer, send: (req: IncomingMessage,
     try { message = JSON.parse(body.toString("utf8")); } catch { return send(req, res, rpcError(null, -32700, "Parse error"), 400); }
     const header = (name: string) => { const value = req.headers[name]; return Array.isArray(value) ? value.join(", ") : value; };
     const reply = await answerMcp(server, message, header);
+    if (isObject(message)) {
+      const body = reply.body;
+      observe?.(message.method, message.params?.name, message.params?.arguments, isObject(body) && Boolean(body.error || body.result?.isError));
+    }
     if (reply.body === undefined) {
       res.writeHead(reply.status);
       res.end();

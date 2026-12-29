@@ -111,8 +111,7 @@ export default function ProfilePredictions({ handle, mine }: { handle: string; m
       <PanelHeading title="All predictions" subtitle={data.total ? data.total.toLocaleString() : undefined} />
       {!data.total ? <p className="px-5 py-10 text-center text-sm text-zinc-500">{mine ? "You haven’t made a prediction yet. Open an upcoming fight and use its Predict tab." : "This fan hasn’t made any predictions yet."}</p> : <ul className="divide-y divide-zinc-100">
         {list.items.map(row => {
-          // A pick can be taken back until the fight has a result.
-          const removable = mine && row.result.state === "pending";
+          const removable = mine && row.removable;
           const settled = row.result.state === "won" || row.result.state === "lost";
           return <li key={row.fightId} className="relative">
           <Link to={`/fights/${row.fightId}?tab=predict`} className={`flex items-center gap-3 ${LIST_ROW} transition-colors hover:bg-zinc-50`}>

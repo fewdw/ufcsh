@@ -38,7 +38,6 @@ export type PredictionStatus = {
   closesAt: number | null;
   triggerFightId: string | null; scheduledRounds: number | null;
   fighters: { fighterId: string; name: string }[];
-  /** False once the official result is published: the pick is on the record. */
   removable: boolean;
   rules: { version: number; entry: number; fighter: number; method: number; round: number };
   maxPoints: number;
@@ -56,7 +55,7 @@ export type ProfilePredictions = {
   totals: { points: number; won: number; lost: number; pending: number; void: number };
   accuracy: { fighter: PredictionRate; method: PredictionRate; round: PredictionRate };
   predictions: {
-    fightId: string; revision: number; updatedAt: number; pick: PredictionPick; result: PredictionResult;
+    fightId: string; removable: boolean; revision: number; updatedAt: number; pick: PredictionPick; result: PredictionResult;
     f1Photo: string | null; f2Photo: string | null;
     /** Who won, once the bout has a winner. */
     winnerId: string | null;

@@ -18,7 +18,8 @@ test("HTTP security holds across alternate page paths and arbitrary resource URL
   process.env.HOST = "127.0.0.1";
   process.env.ADMIN_TOKEN = "security-test-only";
   const { startApi } = await import("./api.ts");
-  const { db } = await import("./db.ts");
+  const { db, setMeta } = await import("./db.ts");
+  setMeta("public_api_limits", JSON.stringify({ api: { burst: 2, perSecond: 1 }, mcp: { burst: 60, perSecond: 5 } }));
   const server = startApi(0);
   t.after(async () => {
     server.closeAllConnections();
@@ -54,6 +55,30 @@ test("HTTP security holds across alternate page paths and arbitrary resource URL
       assert.equal(response.headers.get("cloudflare-cdn-cache-control"), null, pathname);
       assert.match(response.headers.get("cache-control") ?? "", /no-store|no-cache/, pathname);
     }
+  });
+
+  await t.test("the public guide, per-address budgets and browser access stay separate from admin routes", async () => {
+    for (const path of ["/api", "/api/"]) {
+      const guide = await request(path);
+      assert.equal(guide.status, 200);
+      assert.match(guide.headers.get("content-type")!, /text\/html/);
+      assert.match(await guide.text(), /UFC API/);
+    }
+    const preflight = await request("/api/v1/events", { method: "OPTIONS" });
+    assert.equal(preflight.status, 204);
+    assert.match(preflight.headers.get("access-control-allow-methods")!, /GET/);
+    assert.equal((await request("/api/v1/events", { method: "POST" })).status, 405);
+    const catalog = await request("/api/v1");
+    assert.deepEqual((await catalog.json())["x-rate-limit"], { burst: 2, perSecond: 1 });
+    assert.equal((await request("/api/v1/admin/api-usage")).status, 404);
+    const denied = await request("/api/v1/events");
+    assert.equal(denied.status, 429);
+    assert.equal(denied.headers.get("access-control-allow-origin"), "*");
+    assert.equal(denied.headers.get("retry-after"), "1");
+    assert.equal((await request("/api/events")).status, 200);
+    const admin = await request("/api/admin/api-usage");
+    assert.ok([401, 503].includes(admin.status));
+    assert.equal(admin.headers.get("access-control-allow-origin"), null);
   });
 
   await t.test("MCP answers both protocol eras, reads no credentials and exposes only public data", async () => {
@@ -95,7 +120,7 @@ test("HTTP security holds across alternate page paths and arbitrary resource URL
     }
     assert.ok(throttled, "a burst past the limit is refused");
     assert.equal(throttled.headers.get("access-control-allow-origin"), "*");
-    assert.equal(throttled.headers.get("retry-after"), "5");
+    assert.equal(throttled.headers.get("retry-after"), "1");
     assert.match(throttled.headers.get("access-control-expose-headers") ?? "", /Retry-After/);
   });
 
