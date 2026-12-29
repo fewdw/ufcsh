@@ -19,6 +19,11 @@ cache misses can change this. The build job still runs both installs and
 tests the response headers against the actual bundle. Compare future runs
 from workflow creation through `checks`, including its queue time.
 
+The [first hosted run](https://github.com/fewdw/ufcsh/actions/runs/52615721994)
+passed in 43 s. It spent 7 s starting, 30 s on the build job and 6 s
+on the gate. Client and server installs took 6 s and 3 s in series, so
+the build job now runs those installs concurrently as well.
+
 ## Public JSON API (2026-12-26)
 
 On the VPS with Node 26.10.0, an isolated copy of the November 10 development
