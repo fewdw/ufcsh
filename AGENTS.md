@@ -19,8 +19,9 @@ small/large screens. Prefer the smallest maintainable solution.
 - Every task gets its own branch and worktree: `./tools/new-task.sh feat/NAME`
   (`feat`, `bug`, `perf`, `chore`) creates `../ufcsh-wt/NAME` from fresh
   `origin/develop`. Work only there.
-- `docs/project-map.md` says which file owns which feature. Read only what the
-  task needs, with bounded searches and output.
+- Find owners with `rg -in 'polling' docs/project-map.md` (replace the term).
+  For a broad task, skim the index with `rg -n '^## |^\| ' docs/project-map.md |
+  cut -c1-80`, then read the relevant rows in full.
 
 ## Showing the work
 
@@ -49,6 +50,9 @@ small/large screens. Prefer the smallest maintainable solution.
 - Run installs, TypeScript, builds, and the full server suite through
   `./tools/heavy.sh COMMAND ...`. Reuse passed checks while relevant code is
   unchanged. Don't add tests that merely repeat trivial implementation.
+- For verbose checks, save stdout in this worktree's ignored `.local-preview/`
+  and read the summary first. Keep stderr visible. On failure inspect the saved
+  log before rerunning. See `docs/agent-workflow.md` for an example.
 - After installing server dependencies, run `./tools/test-server.sh NAME.test.ts`
   (paths under `server/src`, space-separated) or omit names for the full suite.
   It uses the heavy slot and a disposable copy of the nightly seed. Never let

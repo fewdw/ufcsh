@@ -36,6 +36,20 @@ with pending WAL writes, use `DATA_DIR=/absolute/private/path ./tools/heavy.sh n
 so SQLite takes a consistent backup. The scoring migration test uses invented
 accounts. No private seed goes to GitHub Actions.
 
+### Keep large results out of the conversation
+
+Save verbose output locally to investigate failures without repeating the
+check. This preserves the exit code on failure and keeps stderr visible.
+
+```sh
+mkdir -p .local-preview
+npm test --prefix client >.local-preview/client-tests.log && tail -n 8 .local-preview/client-tests.log
+```
+
+Use distinct names for concurrent checks. Inspect failures in the saved log
+and keep private data out of chat and PRs. When splitting a review, give each
+reviewer the relevant paths and test results so they can skip repeated discovery.
+
 ## Merge and release recovery
 
 Only one merge or release script runs in this clone at a time. Each checks the

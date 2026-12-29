@@ -659,6 +659,17 @@ checks native gesture ownership and momentum, not a frame-rate target or an
 iOS device measurement. Regression tests also cover reaching the top mid-swipe,
 reversals, fresh top pulls, header pulls, taps, cancellation, and desktop behavior.
 
+## Agent context (2026-12-29)
+
+Local tool results repeatedly included both tables from the project map.
+At `02d9435` on dev-pc, `wc -c` measured 30,569 bytes for the full map.
+The outline command in `AGENTS.md` returned
+4,767 bytes and a case-insensitive numbered search for `polling` returned
+both complete matching rows in 1,475 bytes. For the 220 client tests, a
+passing npm log was 18,785 bytes, with 120 bytes in the final eight lines.
+These are output sizes. Actual model usage varies with tool truncation,
+caching and how much additional context the task needs.
+
 ## Agent workflow and deployment (2026-10-04)
 
 Baseline host: four CPU cores, 7.6 GiB RAM, 4 GiB swap. At inspection production
