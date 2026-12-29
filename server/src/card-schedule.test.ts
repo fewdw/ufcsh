@@ -71,6 +71,24 @@ test("bouts are placed on the card by name, nickname and corner order aside", ()
   assert.equal(segments.get("b")?.segment, "main", "a nickname on one source only must not lose the bout");
 });
 
+test("a published split supplies the running order until the feed finishes placing the same card", () => {
+  // Rodriguez–Garcia: the feed still listed the unplaced bouts in booking
+  // order, even after ufc.com published both sections in fighting order.
+  const feed = [bouts[0], bouts[3], bouts[1], bouts[2]];
+  const partial = feed.map((bout, i) => i === 0 ? bout : { ...bout, segment: null });
+  const placed = assignPlacements(fights, bouts, partial);
+  assert.deepEqual([...placed.values()], [
+    { segment: "main", position: 0 }, { segment: "main", position: 1 },
+    { segment: "prelims", position: 2 }, { segment: "prelims", position: 3 },
+  ]);
+
+  const moved = [bouts[0], bouts[1], bouts[3], bouts[2]];
+  assert.equal(assignPlacements(fights, bouts, moved).get("d")?.position, 2, "a complete feed takes priority");
+  const changed = [bouts[0], { ...bouts[3], segment: "main" as const }, ...partial.slice(2)];
+  assert.deepEqual(assignPlacements(fights, bouts, changed).get("d"), { segment: "main", position: 1 },
+    "a conflicting section makes the page unreliable for order");
+});
+
 test("an unmatched replacement is not placed by position, even with equal card sizes", () => {
   const renamed = [{ ...fights[3], f1_name: "Late Replacement", f2_name: "Sofia Montenegro" }];
   const segments = assignPlacements([...fights.slice(0, 3), ...renamed], bouts);

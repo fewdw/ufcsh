@@ -110,16 +110,24 @@ function placementsByPair(bouts: ScrapedFeedBout[], page?: Map<string, Placement
   return indexed;
 }
 
-/** The feed owns the running order. A missing section can come from the
- * page only for the same two fighters still listed together on the feed.
- * Never restore a cancelled pairing from the cached page. */
+/** A partial feed can still be in booking order after the page publishes
+ * the running order. Trust that order only for the same unique pairings
+ * with no conflicting sections. Otherwise fill gaps by pair in feed order,
+ * so the cached page cannot restore a cancelled bout. */
 export function assignPlacements(
   fights: { id: string; f1_name: string; f2_name: string }[],
   page: ScrapedSegmentBout[],
   feed: ScrapedFeedBout[] = [],
 ): Map<string, Placement> {
   const published = placementsByPair(page);
-  const ordered = feed.length ? placementsByPair(feed, published) : published;
+  const listed = placementsByPair(feed, published);
+  const pageCompletesFeed = feed.some(bout => !bout.segment)
+    && page.length === feed.length && listed.size === feed.length
+    && feed.every(({ f1, f2, segment }) => {
+      const placement = published.get(pairKey(f1, f2));
+      return placement && (!segment || segment === placement.segment);
+    });
+  const ordered = !feed.length || pageCompletesFeed ? published : listed;
   const assigned = new Map<string, Placement>();
   for (const fight of fights) {
     const placement = ordered.get(pairKey(fight.f1_name, fight.f2_name));

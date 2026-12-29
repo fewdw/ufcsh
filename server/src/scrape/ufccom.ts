@@ -657,7 +657,7 @@ function pageFeedCard(feed: unknown, fightIds: number[], pageEventId?: number | 
  * Every bout's segment, in card order, as the feed has it. The event page is
  * cached and can go days without a bout the feed already places, so this is
  * the fresher list. Keep named bouts without a section so a matching page
- * assignment can fill the gap without changing the feed's running order.
+ * assignment can fill the gap without reviving an old opponent.
  */
 export function parseFeedSegments(feed: unknown, fightIds: number[], pageEventId?: number | null): ScrapedFeedBout[] {
   const card = pageFeedCard(feed, fightIds, pageEventId);
