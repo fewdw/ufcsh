@@ -47,7 +47,7 @@ test("the stats model recovers the weights it was given", () => {
 
 test("the stats card agrees with real judges on most rounds and gives every round of a decision", () => {
   const state = judging();
-  if (state.model.rounds < 1000) return;
+  assert.ok(state.model.rounds >= 1000);
   assert.ok(state.model.accuracy > 0.75, `accuracy ${state.model.accuracy}`);
   // More of everything that matters never makes a round less likely.
   assert.ok(state.model.weights.every((weight, i) => i === 1 || weight > 0), String(state.model.weights));
@@ -105,7 +105,7 @@ test("a referee penalty can explain more fan rounds and a different stats pick w
 
 test("a judge's list adds their cards against a clear crowd, and marks which card is theirs", () => {
   const judge = [...officialsIndex().judges.values()].sort((a, b) => b.fights.length - a.fights.length)[0];
-  if (!judge) return;
+  assert.ok(judge);
   const list = controversialList(new URLSearchParams(`judge=${judge.slug}&show=against-fans&sort=widest`)) as any;
   for (const row of list.rows) {
     const card = row.cards[row.mine];
@@ -119,7 +119,7 @@ test("a judge's list adds their cards against a clear crowd, and marks which car
 
 test("a judge's control-versus-striking rate is a plain count of their own rounds", () => {
   const judge = [...officialsIndex().judges.values()].sort((a, b) => b.fights.length - a.fights.length)[0];
-  if (!judge) return;
+  assert.ok(judge);
   let n = 0, control = 0;
   for (const officiated of judge.fights) {
     if (!officiated.fight.method?.endsWith("-DEC")) continue;
@@ -158,7 +158,7 @@ test("a sync check that finds nothing new keeps the judging state", () => {
 test("a matchup's judging names each judge in card order", () => {
   const list = controversialList(new URLSearchParams()) as any;
   const row = list.rows[0];
-  if (!row) return;
+  assert.ok(row);
   const judging = matchupJudging(row.fight_id)!;
   assert.equal(judging.judges.length, row.cards.length);
   judging.judges.forEach((judge, i) => { if (judge && row.cards[i].slug) assert.equal(judge.slug, row.cards[i].slug); });
@@ -167,7 +167,7 @@ test("a matchup's judging names each judge in card order", () => {
 
 test("home records count decisions with one fighter from the host country", () => {
   const record = homeRecord("USA");
-  if (!record) return;
+  assert.ok(record);
   assert.deepEqual(record.names, ["United States"]);
   assert.ok(record.won <= record.decisions && record.fans.home <= record.fans.n && record.stats.home <= record.stats.n);
   assert.ok(record.fans.won_against_fans <= record.fans.n);
@@ -271,7 +271,7 @@ test("home closing odds compare the same decisions and normalize both corners' p
     expected += chance;
   }
   const record = homeRecord("USA");
-  if (!record) return;
+  assert.ok(record);
   const pct = (value: number) => n ? Math.round(value / n * 1000) / 10 : null;
   assert.deepEqual(record.odds, { n, favourites, underdogs, rate: pct(expected), favourite_rate: pct(favourites), judges_rate: pct(wins) });
 });

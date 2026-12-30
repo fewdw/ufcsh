@@ -14,7 +14,7 @@ test("every event belongs to at most one venue, and each venue lists its own eve
 test("a venue page's summary matches the cards it lists", () => {
   const directory = venueDirectory() as { venues: { slug: string; events: number }[] };
   const first = directory.venues[0];
-  if (!first) return;
+  assert.ok(first);
   const page = venuePage(first.slug) as any;
   assert.equal(page.summary.events, first.events);
   assert.equal(page.summary.events, page.events.filter((event: any) => event.complete).length);
@@ -50,7 +50,7 @@ test("every card belongs to one location, and a city billed with or without its 
 test("a location page's summary matches its cards and names the venues there", () => {
   const directory = locationDirectory() as { locations: { slug: string; events: number }[] };
   const first = directory.locations[0];
-  if (!first) return;
+  assert.ok(first);
   const page = locationPage(first.slug) as any;
   assert.equal(page.summary.events, first.events);
   const byVenue = page.events.filter((event: any) => event.venue && event.complete).length;
@@ -73,7 +73,7 @@ test("location search links to the matching city and counts completed and upcomi
 
 test("correcting a card without changing its fetch time updates its venue coverage immediately", () => {
   const venue = [...venueIndex().bySlug.values()].find(entry => entry.events.some(event => event.complete && event.fights));
-  if (!venue) return;
+  assert.ok(venue);
   const event = venue.events.find(entry => entry.complete && entry.fights)!;
   const before = (venuePage(venue.slug) as any).summary.title_fights;
   const fight = prepared("SELECT id, title_type FROM fights WHERE event_id = ? LIMIT 1").get(event.id) as { id: string; title_type: string };

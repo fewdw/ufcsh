@@ -108,7 +108,7 @@ test("ufc.com's signing matches Wikipedia's under another spelling of the name",
 test("the roster shows ufc.com's signings Wikipedia hasn't listed, once", async () => {
   const saved = getMeta("ufc_signings");
   const wiki = storedRosterMoves().signed[0];
-  if (!wiki) return;
+  assert.ok(wiki);
   try {
     const today = new Date().toISOString().slice(0, 10);
     setMeta("ufc_signings", JSON.stringify({ seen: [], pending: {}, signed: [
@@ -132,7 +132,7 @@ test("a fighter whose ufc.com page turns Retired has left the roster, and is bac
   const fighter = (db.prepare(`SELECT fr.id, fr.name FROM fighters fr JOIN fights f ON fr.id IN (f.f1_id, f.f2_id) JOIN events e ON e.id = f.event_id
     WHERE fr.signee = 0 AND e.date >= date('now', '-1 year') ORDER BY e.date DESC LIMIT 50`).all() as { id: string; name: string }[])
     .find(row => !cut.has(row.name));
-  if (!fighter) return;
+  assert.ok(fighter);
   const saved = Object.fromEntries(["ufc_signings", "roster_history", "roster_history_revision"].map(key => [key, getMeta(key)]));
   db.exec("CREATE TEMP TABLE saved_ufc_status AS SELECT * FROM ufc_status");
   try {
@@ -164,7 +164,7 @@ test("a fighter whose ufc.com page turns Retired has left the roster, and is bac
 test("a namesake's ufc.com page swapped for the fighter's own is no change watched, and one found wrong drops its status", async () => {
   const fighter = db.prepare(`SELECT fr.id, fr.name FROM fighters fr JOIN fights f ON fr.id IN (f.f1_id, f.f2_id) JOIN events e ON e.id = f.event_id
     WHERE fr.signee = 0 AND e.date >= date('now', '-1 year') ORDER BY e.date DESC LIMIT 1`).get() as { id: string; name: string } | undefined;
-  if (!fighter) return;
+  assert.ok(fighter);
   const saved = Object.fromEntries(["ufc_signings", "roster_history", "roster_history_revision"].map(key => [key, getMeta(key)]));
   db.exec("CREATE TEMP TABLE saved_ufc_status AS SELECT * FROM ufc_status");
   try {
@@ -250,7 +250,7 @@ test("off-roster fighters with no recent bout are still read weekly, and namesak
     const fighter = db.prepare(`SELECT fr.id, fr.name, fr.norm_name FROM fighters fr JOIN fights f ON fr.id IN (f.f1_id, f.f2_id)
       WHERE fr.signee = 0 AND f.weight_class NOT IN ('Catch Weight', 'Open Weight', '')
         AND NOT EXISTS (SELECT 1 FROM fighters o WHERE o.norm_name = fr.norm_name AND o.id != fr.id) LIMIT 1`).get() as { id: string; name: string; norm_name: string } | undefined;
-    if (!fighter) return;
+    assert.ok(fighter);
     const expected = (db.prepare(`SELECT DISTINCT weight_class FROM fights WHERE ? IN (f1_id, f2_id)
       AND weight_class NOT IN ('Catch Weight', 'Open Weight', '')`).all(fighter.id) as { weight_class: string }[]).map(row => row.weight_class).sort();
     assert.deepEqual(await divisionsRead(fighter.id), [], "no namesake: no division check");

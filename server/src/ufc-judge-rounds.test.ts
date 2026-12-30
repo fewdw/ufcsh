@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bugReport } from "./bugs.ts";
+import { decisionsWithoutJudgeRounds } from "./bugs.ts";
 import { db } from "./db.ts";
 import { parseFightRoundScores } from "./scrape/ufccom.ts";
 import { rereadUfcJudgeRounds } from "./ufc-judge-rounds.ts";
@@ -56,7 +56,7 @@ test("a decision's missing round cards are filled from the feed, aligned to our 
   try {
     db.prepare("UPDATE events SET ufc_event_id = 987654 WHERE id = ?").run(fight.event_id);
     db.prepare("UPDATE fights SET judge_rounds_json = NULL, detail_json = ? WHERE id = ?").run(JSON.stringify({ type: "past", judges: totals }), fight.id);
-    const actions = () => bugReport().checks.find(row => row.id === "decision-no-judge-rounds")!.items.find(item => item.key === fight.id)!.actions;
+    const actions = () => decisionsWithoutJudgeRounds().items.find(item => item.key === fight.id)!.actions;
     assert.equal(actions()[0]?.id, "ufc-rounds");
     let fightFeed: unknown = feed(55555, fight.f2_name, fight.f1_name, reversed);
     globalThis.fetch = async input => new Response(JSON.stringify(String(input).includes("/event/live/987654")

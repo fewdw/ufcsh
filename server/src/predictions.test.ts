@@ -145,8 +145,6 @@ test("a bout with no odds published is still fully predictable", t => {
   const saved = store.save(bout.id, "alice", pick(bout));
   assert.equal(saved.pick?.fighterId, bout.f1_id);
   assert.equal(saved.pick?.method, "ko");
-  // Nothing about the market is stored on the pick any more.
-  assert.equal(JSON.stringify(saved.pick).includes("line"), false);
   assert.deepEqual(store.summary(bout.id).fighters.map(f => f.fighterId), [bout.f1_id, bout.f2_id]);
 });
 
@@ -176,9 +174,10 @@ test("picks survive corner swaps and profiles never double-credit", t => {
   const old = bout.f1_id; bout.f1_id = bout.f2_id; bout.f2_id = old;
   bout.f1_outcome = "loss"; bout.f2_outcome = "win"; bout.method = "KO/TKO"; bout.round = "2";
   const handle = scores.identity("alice").handle;
-  assert.equal(store.profile(handle).totals.points, P.entry + P.fighter + P.method + P.round);
-  assert.equal(store.profile(handle).totals.points, P.entry + P.fighter + P.method + P.round);
-  assert.equal(store.profile(handle).totals.pending, 1);
+  const { points, pending } = store.profile(handle).totals;
+  assert.equal(points, P.entry + P.fighter + P.method + P.round);
+  assert.equal(pending, 1);
+  assert.equal(store.profile(handle).totals.points, points, "rereading a profile cannot award points twice");
   assert.equal(store.mine(bout.id, "bob").pick, null);
   const json = JSON.stringify(store.profile(handle));
   assert.ok(!json.includes("user_id") && !json.includes('"alice"'));

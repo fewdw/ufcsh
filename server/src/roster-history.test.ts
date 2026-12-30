@@ -4,7 +4,7 @@ import { db, getMeta, setMeta } from "./db.ts";
 import { archiveRosterEvents, departureKind, storedRosterHistory, validRosterDate, type RosterHistoryEvent } from "./roster-history.ts";
 import { fighterRosterEvents } from "./roster-moves.ts";
 import { getFighter } from "./api.ts";
-import { bugReport } from "./bugs.ts";
+import { rosterHistoryGaps } from "./bugs.ts";
 
 test("retirement and contract expiry never become cuts", () => {
   assert.equal(departureKind("Released"), "released");
@@ -47,7 +47,7 @@ test("the admin board surfaces retained evidence with a missing source or identi
   const saved = getMeta("roster_history");
   try {
     setMeta("roster_history", JSON.stringify([{ name: "Zzyzx Missing Timeline Identity", date: "2024-01-01", kind: "departed", reason: null, source_url: "", observed: false }]));
-    const check = bugReport().checks.find(check => check.id === "roster-history")!;
+    const check = rosterHistoryGaps();
     const item = check.items.find(item => item.title === "Zzyzx Missing Timeline Identity")!;
     assert.match(item.subtitle!, /source, unambiguous profile/);
     assert.equal(item.actions[0].id, "roster-moves");
@@ -60,7 +60,7 @@ test("the admin board surfaces retained evidence with a missing source or identi
 test("profile timeline unknowns appear with research context and disappear after manual evidence is added", () => {
   const saved = getMeta("roster_history"), revision = getMeta("roster_history_revision");
   try {
-    const initial = bugReport().checks.find(check => check.id === "roster-history")!;
+    const initial = rosterHistoryGaps();
     // The backlog must stay searchable past the usual thousand-item cap.
     assert.equal(initial.items.length, initial.total);
     const signing = initial.items.find(item => item.title === "Charles Oliveira" && item.subtitle?.includes("unknown exact signing date"))!;
@@ -77,7 +77,7 @@ test("profile timeline unknowns appear with research context and disappear after
       { name: "Charles Oliveira", date: "2010-07-01", kind: "signed", reason: null, source_url: "https://www.ufc.com/test-signing-evidence", observed: false },
       { name: "Andrei Arlovski", date: "2008-05-01", kind: "departed", reason: "Contract not renewed", source_url: "https://www.ufc.com/test-departure-evidence", observed: false },
     ]);
-    const after = bugReport().checks.find(check => check.id === "roster-history")!;
+    const after = rosterHistoryGaps();
     assert.equal(after.items.some(item => item.key === signing.key), false);
     assert.equal(after.items.some(item => item.key === departure.key), false);
   } finally {

@@ -421,7 +421,7 @@ const TOTAL_ROUNDS = /^(?:Over|Under) \d+½ rounds$/i;
 /** Props exist but carry no Over/Under rounds line, the first prop a book
  *  posts. BestFightOdds escapes those labels twice, and in November 2026 the
  *  parser dropped every one of them unnoticed. */
-function oddsMissingTotals(): BugCheck {
+export function oddsMissingTotals(): BugCheck {
   const rows = db.prepare(`
     SELECT ${FIGHT_COLUMNS}, e.bfo_url, m.markets_json, m.final, m.fetched_at
     FROM fights f JOIN events e ON e.id = f.event_id JOIN method_odds m ON m.fight_id = f.id
@@ -593,7 +593,7 @@ function recordMismatch(active: Set<string>): BugCheck {
   }, items.map(({ weight: _weight, ...item }) => item));
 }
 
-function rankedRecordGaps(): BugCheck {
+export function rankedRecordGaps(): BugCheck {
   const rows = db.prepare(`
     SELECT r.ranking_type, r.division, r.rank, r.fighter_name, fr.id, cp.status
     FROM rankings r LEFT JOIN fighters fr ON fr.id = r.fighter_id
@@ -1167,7 +1167,7 @@ function cancelledBoutsUnlinked(): BugCheck {
   })));
 }
 
-function decisionsWithoutJudgeRounds(): BugCheck {
+export function decisionsWithoutJudgeRounds(): BugCheck {
   const linkedEvents = new Set((db.prepare("SELECT DISTINCT event_id FROM verdict_events WHERE event_id IS NOT NULL").all() as { event_id: string }[]).map(row => row.event_id));
   const candidates = db.prepare(`
     SELECT ${FIGHT_COLUMNS}, f.method, f.detail_json, f.judge_rounds_json, f.verdict_checked_at, f.ufc_rounds_checked_at, e.ufc_event_id
@@ -1311,7 +1311,7 @@ function decisionsWithoutStatsCard(): BugCheck {
   })));
 }
 
-function fightsWithoutCommunityScores(): BugCheck {
+export function fightsWithoutCommunityScores(): BugCheck {
   const linkedEvents = new Set((db.prepare("SELECT DISTINCT event_id FROM verdict_events WHERE event_id IS NOT NULL").all() as { event_id: string }[]).map(row => row.event_id));
   const rows = db.prepare(`
     SELECT ${FIGHT_COLUMNS}, f.method, f.round, f.verdict_checked_at
@@ -1335,7 +1335,7 @@ function fightsWithoutCommunityScores(): BugCheck {
   })));
 }
 
-function invalidCommunityScores(): BugCheck {
+export function invalidCommunityScores(): BugCheck {
   const rows = db.prepare(`SELECT ${FIGHT_COLUMNS}, f.method, f.round, f.detail_json, f.community_score_json
     FROM fights f JOIN events e ON e.id = f.event_id
     WHERE e.complete = 1 AND f.community_score_json IS NOT NULL ORDER BY e.date DESC`)
@@ -1487,7 +1487,7 @@ function verdictPicksMissing(): BugCheck {
 
 /** Tonight's safety net for `verdict-live.ts`: a read that goes wrong only
  * shows as a bout with no live state, on a card that otherwise imports fine. */
-function verdictLiveMissed(): BugCheck {
+export function verdictLiveMissed(): BugCheck {
   const fights = (db.prepare(`
     SELECT ${FIGHT_COLUMNS}, f.method, f.round, f.f1_outcome, f.f2_outcome, f.detail_json
     FROM fights f JOIN events e ON e.id = f.event_id
@@ -1820,7 +1820,7 @@ const DIVISION_LIMITS: Record<string, number> = {
   Lightweight: 155, Welterweight: 170, Middleweight: 185, "Light Heavyweight": 205, Heavyweight: 265,
 };
 
-function weightMissesUnderLimit(): BugCheck {
+export function weightMissesUnderLimit(): BugCheck {
   const rows = db.prepare(`
     SELECT f.id, f.event_id, f.f1_name, f.f2_name, f.weight_class, f.f1_weight_miss, f.f2_weight_miss,
       e.name AS event_name, e.date, e.wiki_title
@@ -2354,7 +2354,7 @@ function mergedOfficialSpellings(): BugCheck {
     grade: "ok",
   }, items);
 }
-function rosterHistoryGaps(): BugCheck {
+export function rosterHistoryGaps(): BugCheck {
   const items: BugItem[] = [];
   for (const event of storedRosterHistory()) {
     const fighterId = rosterMoveFighter(event.name, event.date);

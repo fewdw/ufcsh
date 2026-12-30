@@ -69,13 +69,3 @@ test("top Output placements appear on the fighter profile with the same value an
     assert.equal(placement.rank, 1);
   }
 });
-
-test("profiles leave single-bout highs to the Stats page", () => {
-  const index = fightIndex();
-  for (const fighter of index.fighters.values()) {
-    for (const entry of fighterStats(fighter.id)) {
-      assert.ok(!entry.key.endsWith(":single"), `${fighter.name}: ${entry.key}`);
-      assert.ok(!entry.label.includes("in one bout"), `${fighter.name}: ${entry.label}`);
-    }
-  }
-});

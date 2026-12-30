@@ -41,7 +41,7 @@ const one = <T>(sql: string, ...params: unknown[]): T => db.prepare(sql).get(...
 test("index covers exactly the completed bouts in the database", () => {
   const { c } = one<{ c: number }>(`
     SELECT COUNT(*) AS c FROM fights f JOIN events e ON e.id = f.event_id
-    WHERE (f.f1_outcome IS NOT NULL OR f.f2_outcome IS NOT NULL) AND (f.f1_outcome IS NOT NULL OR f.f2_outcome IS NOT NULL)
+    WHERE f.f1_outcome IS NOT NULL OR f.f2_outcome IS NOT NULL
   `);
   assert.equal(index.fights.length, c);
   assert.equal(new Set(index.fights.map((fight) => fight.id)).size, c);
@@ -135,11 +135,11 @@ test("a strike-accuracy board never exceeds 100% and respects its attempt floor"
   }
 });
 
-test("most UFC bouts matches a direct count, and the career span is consistent", () => {
+test("most UFC bouts matches a direct count", () => {
   const top = board("minimumFights=1&recordGroup=bouts", "record").rows[0];
   const { c } = one<{ c: number }>(`
     SELECT COUNT(*) AS c FROM fights f JOIN events e ON e.id = f.event_id
-    WHERE (f.f1_outcome IS NOT NULL OR f.f2_outcome IS NOT NULL) AND (f.f1_outcome IS NOT NULL OR f.f2_outcome IS NOT NULL)
+    WHERE (f.f1_outcome IS NOT NULL OR f.f2_outcome IS NOT NULL)
       AND (f.f1_id = ? OR f.f2_id = ?)
   `, top.fighter_id, top.fighter_id);
   assert.equal(top.value, c, `${top.name} bout count`);
@@ -540,23 +540,18 @@ test("champions faced separates who was reigning from who had ever held a belt",
   const ever = new Map(board("minimumFights=1&contextMode=championsFaced", "context").rows.map((row) => [row.fighter_id, row.value]));
   const current = board("minimumFights=1&contextMode=championsFaced&championScope=current", "context").rows;
   assert.ok(current.length > 0);
+  let crossDivision = false;
   for (const row of current) {
+    const opponents = index.fighters.get(row.fighter_id)!.fights.map(fight =>
+      opponentOf(fight, row.fighter_id).prior);
+    const reigning = opponents.filter(prior => prior.reigningChampion);
+    if (reigning.some(prior => !prior.champion && !prior.interimChampion)) crossDivision = true;
+    assert.equal(row.value, reigning.length, row.name);
     const broader = ever.get(row.fighter_id);
     // Every reigning champion had, by definition, already won a belt.
     if (broader != null) assert.ok(row.value <= broader, `${row.name}: ${row.value} reigning > ${broader} ever`);
   }
-});
-
-test("a reigning champion counts even when fighting outside their division", () => {
-  // Champions moving weight keep the belt, so the opponent still faced a champion.
-  let crossDivision = 0;
-  for (const fight of index.fights) {
-    for (let i = 0; i < fight.sides.length; i++) {
-      const opponent = fight.sides[i === 0 ? 1 : 0];
-      if (opponent.prior.reigningChampion && !opponent.prior.champion && !opponent.prior.interimChampion) crossDivision += 1;
-    }
-  }
-  assert.ok(crossDivision > 0, "expected at least one bout against a champion competing outside their division");
+  assert.ok(crossDivision, "the board includes a champion fighting outside their division");
 });
 
 test("a former champion counts only once they have actually won a belt", () => {

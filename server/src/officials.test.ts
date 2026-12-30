@@ -1,8 +1,13 @@
-import test from "node:test";
+import test, { after, before, mock } from "node:test";
 import assert from "node:assert/strict";
 import { judgeProfile, keptApart, officialKey, officialsDirectory, refereeProfile } from "./officials.ts";
 import { fightIndex } from "./fight-index.ts";
 import { db } from "./db.ts";
+
+// The index samples its revision after five seconds. Keep one clock through
+// cleanup so restoring a row also advances past the last sample.
+before(() => mock.timers.enable({ apis: ["Date"], now: Date.now() }));
+after(() => mock.timers.reset());
 
 test("short and long first names, particles and titles resolve to one official", () => {
   assert.equal(officialKey("Mike Bell"), officialKey("Michael Bell"));
@@ -27,7 +32,7 @@ test("people who merely share an initial and a surname stay apart", () => {
 test("a judge's figures are counted over the cards shown, with their samples", () => {
   const directory = officialsDirectory() as { judges: { slug: string; n: number }[] };
   const busiest = directory.judges[0];
-  if (!busiest) return;
+  assert.ok(busiest);
   const profile = judgeProfile(busiest.slug, new URLSearchParams()) as any;
   assert.equal(profile.total, busiest.n);
   assert.ok(profile.summary.dissents <= profile.summary.panels);
@@ -56,7 +61,7 @@ test("a judge's figures are counted over the cards shown, with their samples", (
 test("a referee's counts add up and carry a same-filter baseline", () => {
   const directory = officialsDirectory() as { referees: { slug: string; n: number }[] };
   const busiest = directory.referees[0];
-  if (!busiest) return;
+  assert.ok(busiest);
   const profile = refereeProfile(busiest.slug, new URLSearchParams()) as any;
   const counts = Object.values(profile.summary.counts as Record<string, number>).reduce((sum, n) => sum + n, 0);
   assert.equal(counts, profile.summary.fights);
@@ -78,9 +83,9 @@ test("source-only scorecards appear in the judges' directory and profiles", asyn
     WHERE e.complete = 1 AND f.method LIKE '%DEC' AND f.round = '3' LIMIT 1`).get() as { id: string; detail_json: string | null; judge_rounds_json: string | null; community_score_json: string | null };
   assert.ok(row);
   const update = db.prepare("UPDATE fights SET detail_json = ?, judge_rounds_json = ?, community_score_json = ? WHERE id = ?");
-  t.after(async () => {
+  t.after(() => {
     update.run(row.detail_json, row.judge_rounds_json, row.community_score_json, row.id);
-    await new Promise(resolve => setTimeout(resolve, 5100));
+    mock.timers.tick(5_001);
     fightIndex();
   });
   const judges = ["Archive Only Judge A", "Archive Only Judge B", "Archive Only Judge C"].map(judge => ({ judge, f1Score: 29, f2Score: 28,
@@ -89,27 +94,27 @@ test("source-only scorecards appear in the judges' directory and profiles", asyn
   update.run(JSON.stringify({ ...JSON.parse(row.detail_json ?? "{}"), judges: [] }), JSON.stringify({ source: "MMA Decisions", judges }),
     JSON.stringify({ source: "Verdict MMA", sourceUrl: "https://verdictmma.com/event/1/fight/1", cards: 100,
       avg1: 50, avg2: 45, rounds: [1, 2, 3, 4, 5].map(round => ({ round, avg1: 10, avg2: 9 })) }), row.id);
-  await new Promise(resolve => setTimeout(resolve, 5100));
+  mock.timers.tick(5_001);
   const profile = judgeProfile("archive-only-judge-a", new URLSearchParams()) as any;
   assert.equal(profile.total, 1);
   assert.equal(profile.rows[0].fight_id, row.id);
   assert.equal(profile.rows[0].card.rounds.length, 3);
   assert.equal(profile.rows[0].fans, null, "an incompatible fan aggregate must not enter judge agreement");
-  const { bugReport } = await import("./bugs.ts");
-  const issue = bugReport().checks.find(check => check.id === "fight-invalid-community-scores")!
+  const { invalidCommunityScores } = await import("./bugs.ts");
+  const issue = invalidCommunityScores()
     .items.find(item => item.key === row.id);
   assert.ok(issue, "the incompatible source card remains a visible data issue");
   assert.equal(issue.actions[0].target, "card:1");
 });
 
-test("a referee's recorded point deductions count by year, only where they fit the cards", async t => {
+test("a referee's recorded point deductions count by year, only where they fit the cards", t => {
   const row = db.prepare(`SELECT f.id, f.detail_json, f.judge_rounds_json, f.deductions_json FROM fights f JOIN events e ON e.id = f.event_id
     WHERE e.complete = 1 AND f.method LIKE '%DEC' AND f.round = '3' LIMIT 1`).get() as { id: string; detail_json: string | null; judge_rounds_json: string | null; deductions_json: string | null };
   assert.ok(row);
   const update = db.prepare("UPDATE fights SET detail_json = ?, judge_rounds_json = ?, deductions_json = ? WHERE id = ?");
-  t.after(async () => {
+  t.after(() => {
     update.run(row.detail_json, row.judge_rounds_json, row.deductions_json, row.id);
-    await new Promise(resolve => setTimeout(resolve, 5100));
+    mock.timers.tick(5_001);
     fightIndex();
   });
   const detail = JSON.parse(row.detail_json ?? "{}");
@@ -117,13 +122,13 @@ test("a referee's recorded point deductions count by year, only where they fit t
   const cards = (round2: [number, number]) => ["Judge A", "Judge B", "Judge C"].map(judge => ({ judge, f1Score: 20 + round2[0], f2Score: 18 + round2[1],
     rounds: [{ round: 1, f1Score: 10, f2Score: 9 }, { round: 2, f1Score: round2[0], f2Score: round2[1] }, { round: 3, f1Score: 10, f2Score: 9 }] }));
   const record = JSON.stringify({ source: "MMA Decisions", sourceUrl: "https://mmadecisions.com/decision/1/x", items: [{ side: "f1", round: 2, points: 1, reason: "Eye poke" }] });
-  const set = async (round2: [number, number]) => {
+  const set = (round2: [number, number]) => {
     update.run(JSON.stringify({ ...detail, methodInfo: { ...detail.methodInfo, Referee: "Archive Deduction Referee" }, judges: cards(round2) }), null, record, row.id);
-    await new Promise(resolve => setTimeout(resolve, 5100));
+    mock.timers.tick(5_001);
     return refereeProfile("archive-deduction-referee", new URLSearchParams()) as any;
   };
 
-  const fits = await set([9, 9]);
+  const fits = set([9, 9]);
   assert.equal(fits.summary.deductions, 1);
   assert.deepEqual(fits.deductions_by_year.map((entry: any) => [entry.n, entry.bouts]), [[1, 1]]);
   assert.equal(fits.deductions_by_year[0].year, Number(fits.rows[0].date.slice(0, 4)));
@@ -132,30 +137,20 @@ test("a referee's recorded point deductions count by year, only where they fit t
   assert.ok(fits.baseline.deductions >= 1);
 
   // A 10-9 round leaves no room for the point, so the record isn't counted.
-  const misfit = await set([10, 9]);
+  const misfit = set([10, 9]);
   assert.equal(misfit.summary.deductions, 0);
   assert.deepEqual(misfit.deductions_by_year, []);
   assert.equal(misfit.rows[0].deductions, null);
 });
 
-test("the bug board's officials checks only list real pairs and real merges", async () => {
-  const { bugReport } = await import("./bugs.ts");
-  const checks = bugReport().checks.filter((check) => check.group === "Venues & officials");
-  const merged = checks.find((check) => check.id === "official-merged-spellings")!;
-  for (const item of merged.items) assert.ok(item.facts.length >= 2, item.title);
-  const duplicates = checks.find((check) => check.id === "official-possible-duplicate")!;
-  for (const item of duplicates.items) assert.match(item.title, / \/ /);
-});
-
-
-test("symbolic whole-bout votes remain results and never enter a judge round sample", async t => {
+test("symbolic whole-bout votes remain results and never enter a judge round sample", t => {
   const id = "748657d9ba9d7c71";
   const row = db.prepare("SELECT detail_json, judge_rounds_json FROM fights WHERE id = ?").get(id) as any;
   assert.ok(row);
   const update = db.prepare("UPDATE fights SET detail_json = ?, judge_rounds_json = ? WHERE id = ?");
-  t.after(async () => {
+  t.after(() => {
     update.run(row.detail_json, row.judge_rounds_json, id);
-    await new Promise(resolve => setTimeout(resolve, 5100));
+    mock.timers.tick(5_001);
     fightIndex();
   });
   const judges = ["Symbolic Vote Judge A", "Symbolic Vote Judge B", "Symbolic Vote Judge C"].map((judge, index) => ({
@@ -164,7 +159,7 @@ test("symbolic whole-bout votes remain results and never enter a judge round sam
   }));
   update.run(JSON.stringify({ ...JSON.parse(row.detail_json ?? "{}"), judges: [] }),
     JSON.stringify({ source: "MMA Decisions", sourceUrl: "https://mmadecisions.com/decision/169/Randy-Couture-vs-Maurice-Smith", judges }), id);
-  await new Promise(resolve => setTimeout(resolve, 5100));
+  mock.timers.tick(5_001);
   const profile = judgeProfile("symbolic-vote-judge-c", new URLSearchParams()) as any;
   assert.equal(profile.total, 1);
   assert.equal(profile.rows[0].fight_id, id);

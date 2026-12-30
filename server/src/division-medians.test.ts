@@ -13,7 +13,7 @@ test("a median is the middle value, or the mean of the middle two", () => {
 test("a division's median is taken over its active fighters, once each, before the date", () => {
   const index = fightIndex();
   const fight = [...index.fights].reverse().find((each) => each.weightClass === "Lightweight" && each.sides.every((side) => side.actions.significantStrikes));
-  if (!fight) return;
+  assert.ok(fight);
   const result = divisionMedians(index, "Lightweight", fight.date);
   assert.ok(result && result.fighters > 0);
   assert.equal(result.to, fight.date);
