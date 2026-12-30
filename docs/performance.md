@@ -3,6 +3,27 @@
 Measure first, then change what the measurement points at. This page records
 the targets, how to measure against them, and the last measured results.
 
+## Parallel CI jobs (2026-12-29)
+
+GitHub Actions recorded 30 successful CI runs in the preceding 30 days
+(23 PRs and 7 main pushes). From workflow creation to completion of
+`checks`, the median was 55.5 s and the total was 27m50s. This excludes
+production deployment. The median PR workflow took 55 s.
+
+Replay each run's step durations with separate server, client, config and
+build jobs. Keep startup, checkout, npm cache setup, cleanup and initial
+queue time once on the critical path. The config job needs no Node setup.
+Take the slowest job and allow 4 s for the final required check. That
+projects a 31.5 s median and 15m45s total. Runner queue differences and
+cache misses can change this. The build job still runs both installs and
+tests the response headers against the actual bundle. Compare future runs
+from workflow creation through `checks`, including its queue time.
+
+The [first hosted run](https://github.com/fewdw/ufcsh/actions/runs/52615721994)
+passed in 43 s. It spent 7 s starting, 30 s on the build job and 6 s
+on the gate. Client and server installs took 6 s and 3 s in series, so
+the build job now runs those installs concurrently as well.
+
 ## Public JSON API (2026-12-26)
 
 On the VPS with Node 26.10.0, an isolated copy of the November 10 development
