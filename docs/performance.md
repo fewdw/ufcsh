@@ -90,8 +90,13 @@ three seconds with `sleep`, then timed a second checkout running
 the measurement separate from real jobs. The second command took 3.092 s
 at `02d9435` and 0.056 s with a free second slot. A third checkout could
 reuse the second slot before the first finished. A second job in the same
-checkout still waited. A real focused workflow test also passed while
-another checkout held the primary lock.
+checkout still waited.
+
+While a full-suite benchmark in another checkout held the primary lock,
+the second slot ran the server type check in 8.41 s and then 62 focused
+tests in 12.02 s including setup. Both passed. Sampling every 200 ms
+during these two commands showed at least 22.5 GiB available and no
+change in swap usage. This does not measure two concurrent full suites.
 
 The improvement is time saved in the queue. Two CPU-heavy jobs may each
 take longer, and together can use up to 4 GiB of RAM plus 1 GiB of swap
