@@ -3,6 +3,41 @@
 Measure first, then change what the measurement points at. This page records
 the targets, how to measure against them, and the last measured results.
 
+## Parallel CI jobs (2026-12-29)
+
+GitHub Actions recorded 30 successful CI runs in the preceding 30 days
+(23 PRs and 7 main pushes). From workflow creation to completion of
+`checks`, the median was 55.5 s and the total was 27m50s. This excludes
+production deployment. The median PR workflow took 55 s.
+
+Replay each run's step durations with separate server, client, config and
+build jobs. Keep startup, checkout, npm cache setup, cleanup and initial
+queue time once on the critical path. The config job needs no Node setup.
+Take the slowest job and allow 4 s for the final required check. That
+projects a 31.5 s median and 15m45s total. Runner queue differences and
+cache misses can change this. The build job still runs both installs and
+tests the response headers against the actual bundle. Compare future runs
+from workflow creation through `checks`, including its queue time.
+
+The [first hosted run](https://github.com/fewdw/ufcsh/actions/runs/52615721994)
+passed in 43 s. It spent 7 s starting, 30 s on the build job and 6 s
+on the gate. Client and server installs took 6 s and 3 s in series, so
+the build job now runs those installs concurrently as well.
+
+## CI type checks (2026-12-29)
+
+[Overlapping installs](https://github.com/fewdw/ufcsh/actions/runs/52616033894)
+brought the time through the gate to 40 s. The build and server jobs took
+28 s and 26 s. The client build, budget and HTTP test took 12 s in sequence.
+Vite reported 509 ms for bundling. Server tests and TypeScript took 8 s
+and 7 s respectively.
+
+Both type checks emit no JavaScript, so run them alongside the other work
+in their jobs. Compare the same jobs and the time through the final gate
+on GitHub. The savings overlap because both jobs start together. Preserve
+the order of bundling, budget and HTTP validation and wait for each type
+checker to succeed before its job can pass.
+
 ## Public JSON API (2026-12-26)
 
 On the VPS with Node 26.10.0, an isolated copy of the November 10 development
@@ -22,6 +57,32 @@ ten immediate repeats. Worker startup and external network time are excluded.
 The preview runs without workers. Its first search and fighter reads included
 cold index setup and took 4.9 and 3.0 seconds respectively. The normal query
 worker warms those indexes before readiness.
+
+## Dependency installs in fresh worktrees (2026-12-29)
+
+Measured on dev-pc with Node 26.10.0, npm 11.19.1 and a warm npm download
+cache. Ran three clean installs with `npm ci --no-audit --no-fund`, then one
+cache fill and three restores via `tools/install.sh` per project. Removed
+the previous install before each run. Times exclude heavy slot admission.
+
+| Project | Median clean | First fill | Median restore | Disk per archive |
+| --- | ---: | ---: | ---: | ---: |
+| Client | 5.439 s | 8.897 s | 0.979 s | 210 MiB |
+| Server | 1.318 s | 1.554 s | 0.308 s | 68 MiB |
+
+The first install after a manifest or runtime change pays to write the
+archive. The three client restores took 0.977 to 4.808 s. A subsequent
+live checkout took 7.607 s to restore under load, so a hit can still be
+slow. Compared restored file contents and symlink targets with the clean
+install and checked Vite and the native image library. No files are shared
+between live installs. CI and deployment still run their own installs.
+
+With the independent preview locks and second heavy slot on develop, timed
+`./start` through readiness with existing preview data and both dependency
+directories moved aside. A client manifest change forced a client install
+and the server cache hit (10.95 s total). Moving the directories aside again
+and restoring both took 3.04 s total. Both previews passed readiness. The
+restored files matched the prior installs outside Vite's generated caches.
 
 ## Upcoming sportsbook odds (2026-12-13)
 
@@ -47,6 +108,26 @@ chart is unreadable, the second is skipped. A split or unknown board can
 still require the index and more event pages. The one-second host gap and
 rate-limit cooldowns are unchanged.
 
+## Local queueing across worktrees (2026-12-29)
+
+On the 12-CPU, 32 GiB development host, held the primary heavy slot for
+three seconds with `sleep`, then timed a second checkout running
+`node -e 'process.exit(0)'` through the wrapper. Temporary lock paths kept
+the measurement separate from real jobs. The second command took 3.092 s
+at `02d9435` and 0.056 s with a free second slot. A third checkout could
+reuse the second slot before the first finished. A second job in the same
+checkout still waited.
+
+While a full-suite benchmark in another checkout held the primary lock,
+the second slot ran the server type check in 8.41 s and then 62 focused
+tests in 12.02 s including setup. Both passed. Sampling every 200 ms
+during these two commands showed at least 22.5 GiB available and no
+change in swap usage. This does not measure two concurrent full suites.
+
+The improvement is time saved in the queue. Two CPU-heavy jobs may each
+take longer, and together can use up to 4 GiB of RAM plus 1 GiB of swap
+in their systemd scopes. Keep measuring queue and command time separately.
+
 ## Feedback time for archive tests (2026-12-13)
 
 Node 26.10.0 on dev-pc, same nightly development snapshot. Individual
@@ -68,6 +149,24 @@ after six minutes to release the shared slot, so there is no full-suite speed
 estimate. One queued run took 281 seconds including the wait and setup, with
 7.9 seconds in the test runner. Track the slot wait separately from test time
 before raising concurrency or changing memory limits.
+
+## Client test processes (2026-12-29)
+
+On dev-pc with Node 26.10.0, time the client test command directly with
+`/usr/bin/time` and add user and system time for CPU cost. Medians of three
+runs across 48 files and 220 tests, under varying load:
+
+| Mode | CPU seconds | Elapsed seconds |
+| --- | ---: | ---: |
+| Process per file | 16.41 | 3.89 |
+| One process, real snapshot timers | 6.76 | 4.99 |
+| One process, mock snapshot timers | 6.52 | 3.10 |
+
+The eight 230 ms waits overlapped other files when isolated. In one process
+they ran in sequence. The tests now run the pending callbacks explicitly.
+Files share globals and module state, so restore any mocks and check order
+dependence with `node --test --test-isolation=none --test-randomize tests/*.test.ts`
+from `client/`. For a comparison in separate processes, omit both flags.
 
 ## Opening a card and caching matchups (2026-12-13)
 
@@ -645,6 +744,16 @@ formatters in `client/src/format.ts` are now module constants. The rows are
 memoized plain anchors, and the list routes a plain click itself, so a step
 redraws only the two rows whose selection changed.
 
+## Concurrent preview commands (2026-12-29)
+
+Timed two worktrees with a stubbed three-second service stop, working
+port files and immediate readiness in the second checkout. Starting the
+other preview took 3.027 s at `02d9435` and 0.037 s with the shorter global
+lock. Starting the same preview still waited 2.977 s. In 15 simultaneous
+first starts the two checkouts always reserved different ports. A live
+repeat start took 0.066 s. This measures contention only. A new preview
+still needs its own dependencies, data copy and readiness checks.
+
 ## Local Tailscale previews (2026-10-05)
 
 Measured with `/usr/bin/time ./start` on the home server (12 cores, 31 GiB RAM,
@@ -683,6 +792,17 @@ checks native gesture ownership and momentum, not a frame-rate target or an
 iOS device measurement. Regression tests also cover reaching the top mid-swipe,
 reversals, fresh top pulls, header pulls, taps, cancellation, and desktop behavior.
 
+## Agent context (2026-12-29)
+
+Local tool results repeatedly included both tables from the project map.
+At `02d9435` on dev-pc, `wc -c` measured 30,569 bytes for the full map.
+The outline command in `AGENTS.md` returned
+4,767 bytes and a case-insensitive numbered search for `polling` returned
+both complete matching rows in 1,475 bytes. For the 220 client tests, a
+passing npm log was 18,785 bytes, with 120 bytes in the final eight lines.
+These are output sizes. Actual model usage varies with tool truncation,
+caching and how much additional context the task needs.
+
 ## Agent workflow and deployment (2026-10-04)
 
 Baseline host: four CPU cores, 7.6 GiB RAM, 4 GiB swap. At inspection production
@@ -717,6 +837,23 @@ readiness window. Its deadline is now 30 seconds to accommodate full-archive
 warm-up on this shared host; the affected check passed in 11.9 s after the change.
 Do not repeat the entire suite for unrelated edits;
 rerun affected checks. No browser was launched for infrastructure verification.
+
+## Server type checks (2026-12-29)
+
+On dev-pc with Node 26.10.0, run `server/node_modules/.bin/tsc --noEmit -p
+server/tsconfig.json` through `tools/heavy.sh`. Time the compiler inside
+the slot with `/usr/bin/time`, adding user and system time for CPU cost.
+The table gives medians of three checks without edits, excluding queue time.
+
+| Check | Elapsed | CPU | Peak RSS |
+| --- | ---: | ---: | ---: |
+| With `--incremental false` | 7.78 s | 17.21 s | 597 MiB |
+| Repeat with build info | 2.15 s | 5.44 s | 379 MiB |
+
+The first incremental check took 7.74 s and wrote 156 KiB under this
+worktree's `server/node_modules/.tmp`. A clean install removes it. Savings
+depend on the affected imports and apply to repeat checks in one checkout.
+A clean CI run still checks the whole project.
 
 ## Targets
 
