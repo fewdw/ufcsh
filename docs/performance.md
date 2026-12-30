@@ -38,6 +38,21 @@ on GitHub. The savings overlap because both jobs start together. Preserve
 the order of bundling, budget and HTTP validation and wait for each type
 checker to succeed before its job can pass.
 
+## CI configuration checks (2026-12-29)
+
+With type checks overlapped, the [first run](https://github.com/fewdw/ufcsh/actions/runs/52656674398)
+took 38 s through the gate and the [repeat](https://github.com/fewdw/ufcsh/actions/runs/52656866454)
+took 47 s. The client runner started 18 s into the repeat. The median
+server test and type-check step fell from 13.5 s to 10.5 s and client build
+validation from 12.5 s to 9 s across two runs per revision.
+
+Across those runs and the [two](https://github.com/fewdw/ufcsh/actions/runs/52616033894)
+[previous runs](https://github.com/fewdw/ufcsh/actions/runs/52656861606),
+Caddy and Prometheus validation took 10, 10, 11 and 22 s in series.
+Overlapping their read-only containers could save 4–8 s in that job.
+Only the 22 s case delayed the gate, by 2 s. Treat this as protection
+against slow image pulls. Measure the entire workflow separately.
+
 ## Public JSON API (2026-12-26)
 
 On the VPS with Node 26.10.0, an isolated copy of the November 10 development

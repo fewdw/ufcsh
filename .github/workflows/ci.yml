@@ -52,8 +52,12 @@ jobs:
         run: |
           for file in start dev.sh tools/*.sh deploy/*.sh; do bash -n "$file"; done
       - run: DOMAIN=example.test DEFAULT_ADMIN=admin@example.test ADMIN_TOKEN=test GRAFANA_ADMIN_PASSWORD=test docker compose --profile observability config --quiet
-      - run: docker run --rm -e DOMAIN=example.test -e REDIRECT_DOMAIN=old.example.test -e REDIRECT_STATUS=302 -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
-      - run: docker run --rm --entrypoint /bin/promtool -v "$PWD/deploy/observability:/etc/prometheus:ro" prom/prometheus:v3.14.0 check config /etc/prometheus/prometheus.yml
+      - name: Validate Caddy and Prometheus configuration
+        run: |
+          docker run --rm -e DOMAIN=example.test -e REDIRECT_DOMAIN=old.example.test -e REDIRECT_STATUS=302 -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile &
+          caddy=$!
+          docker run --rm --entrypoint /bin/promtool -v "$PWD/deploy/observability:/etc/prometheus:ro" prom/prometheus:v3.14.0 check config /etc/prometheus/prometheus.yml
+          wait "$caddy"
 
   build:
     runs-on: ubuntu-latest
