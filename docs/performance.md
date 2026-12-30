@@ -40,6 +40,69 @@ already address the first two. Build the client before the full suite.
 Local history is limited to retained agent output. Repeated log excerpts
 and overlapping transcripts are not independent failures.
 
+### What changed
+
+Three agents reviewed all 177 test files in nine batches.
+Of the 1,196 cases, six are flagged above, 1,178 keep their behavior, nine
+had assertions or redundant work trimmed, and three were deleted. One of
+the nine is folded into the champion leaderboard comparison, which now
+checks actual counts against opponents' championship status.
+
+The deleted tests matched React key expressions in source text, repeated
+the native locale formatter and scanned all profiles for a retired stat.
+That removes a static warning about key collisions. It never compared the
+keys React actually renders. We kept checks on untrusted inputs, persisted
+preferences, authorization and data integrity. An absent fixture now fails
+several archive checks that previously returned early.
+
+Most savings came from setup and waiting. Tests now query one Bugs category
+per fixture and check registration once. SQLite restores news and its metadata
+in bulk, including article bodies previously lost during cleanup. Tests advance
+the index clock and bypass network delays for mocked responses. The session
+test waits for actual contention instead of a two-second polling interval.
+
+| Full suite on the same seed | Runs | Cases | Median wall time | Range |
+| --- | ---: | ---: | ---: | ---: |
+| Original baseline | 10 | 1,196 | 461.7 s | 447.5–544.5 s |
+| Updated develop (`8b11269`) | 1 | 1,196 | 444.7 s | — |
+| Revised suite | 3 | 1,192 | 261.9 s | 259.1–266.2 s |
+
+All runs passed without skips. The reduction was 43.3% from the original
+baseline and 41.1% from the updated control. For example, the news failure
+case fell from 23.5 s to 0.2 s and the Verdict repair-target case from
+22.0 s to 2.7 s. Both concurrency cases passed 20 additional repeats each.
+
+### CI measurements
+
+Parallel CI and compiler caching landed independently during the audit.
+The nine PR runs immediately preceding this comparison took 34–58 s
+(median 41 s), already below the original 55 s. The
+[control on this PR](https://github.com/fewdw/ufcsh/actions/runs/52697531889)
+also took 41 s, with 74 s of summed job time.
+
+The [first split](https://github.com/fewdw/ufcsh/actions/runs/52698000258)
+took 51 s, including 21 s before the build runner started. Sharing the client
+install took [40 s](https://github.com/fewdw/ufcsh/actions/runs/52698240441)
+and [46 s](https://github.com/fewdw/ufcsh/actions/runs/52698413427).
+[One runner](https://github.com/fewdw/ufcsh/actions/runs/52698632012)
+eliminated the separate gate queue but spent 23 s running competing checks
+and finished in 44 s.
+
+The final workflow uses two workers plus the required gate. Client tests
+share the bundle's install, and server checks overlap deployment validation. A
+[Docker Hub 502](https://github.com/fewdw/ufcsh/actions/runs/52699148647)
+failed a trial after the server tests passed. CI now pulls both validator
+images concurrently and retries each failed download once. Validation, type
+checks and tests still fail on the first error.
+
+Three runs on `e5057f4` passed in
+[51 s](https://github.com/fewdw/ufcsh/actions/runs/52699446536),
+[40 s](https://github.com/fewdw/ufcsh/actions/runs/52699607173) and
+[39 s](https://github.com/fewdw/ufcsh/actions/runs/52699739532).
+Median summed job time fell to 48 s. The one-second wall-time difference
+from the 41 s control is within runner variability. The slowest run waited
+20 s from workflow creation for its server runner.
+
 ## Parallel CI jobs (2026-12-29)
 
 GitHub Actions recorded 30 successful CI runs in the preceding 30 days
