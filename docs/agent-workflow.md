@@ -42,6 +42,18 @@ with pending WAL writes, use `DATA_DIR=/absolute/private/path ./tools/heavy.sh n
 so SQLite takes a consistent backup. The scoring migration test uses invented
 accounts. No private seed goes to GitHub Actions.
 
+### Replay workflow checks
+
+Run `python3 tools/evals/workflows.py` to check the first task push, a busy
+heavy slot, selection of a single server test and recovery after a failed
+deployment. Add `--ref HEAD` or another trusted local commit to compare
+against that revision without switching branches.
+
+The checks use temporary Git repositories and synthetic SQLite data. They
+stub GitHub and SSH. They execute code from the selected revision, so only
+use trusted commits. They need Python 3.9+, Node 26, Bash, Git and flock on
+Linux. No npm install or development seed is needed.
+
 ### Keep large results out of the conversation
 
 Save verbose output locally to investigate failures without repeating the
