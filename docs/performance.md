@@ -198,6 +198,30 @@ The cache charged 867,616 bytes including keys in both runs. Each entry now
 retains just the encoded bytes in its own buffer. This measures retained
 buffer memory and excludes other process memory.
 
+## Compiling server tests (2026-12-29)
+
+Each test file runs in a separate Node process. The local launcher lets
+those processes reuse compiled modules under `server/node_modules/.cache/node`.
+They still evaluate the modules independently. Each run still gets a new
+copy of the nightly seed.
+
+On dev-pc with Node 26.10.0, run `tools/test-server.sh` with
+`card-sections.test.ts card-schedule.test.ts card-coverage.test.ts
+card-stats.test.ts card-recovery.test.ts cancelled-bouts.test.ts
+calendar.test.ts bfo-boards.test.ts`. Time inside the heavy slot with
+`/usr/bin/time`. All 66 tests passed in seven runs.
+
+| Cache state | Elapsed | CPU (user + system) | Peak RSS |
+| --- | ---: | ---: | ---: |
+| Disabled, median of three | 28.76 s | 39.66 s | 716 MiB |
+| Empty, one run | 27.73 s | 37.11 s | 748 MiB |
+| Warm, median of three | 27.10 s | 35.88 s | 726 MiB |
+
+The cache occupied 5.7 MiB after this sample. These numbers exclude the
+562 seconds waiting for the slot. Other test groups will have different
+import costs. Set `NODE_DISABLE_COMPILE_CACHE=1` to compare or collect
+V8 coverage without cached code.
+
 ## Touch navigation between cards and matchups (2026-12-13)
 
 On dev-pc, drove Chromium touch input against a production client build
