@@ -10,8 +10,39 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # Branch protection and tools/pr-lib.sh require this exact job name.
-  checks:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Check shell syntax
+        run: |
+          for file in start dev.sh tools/*.sh deploy/*.sh; do bash -n "$file"; done
+      # Validate deployment files during the server install and checks.
+      - name: Check deployment configuration, server types and behavior
+        run: |
+          (
+            DOMAIN=example.test DEFAULT_ADMIN=admin@example.test ADMIN_TOKEN=test GRAFANA_ADMIN_PASSWORD=test docker compose --profile observability config --quiet
+            docker run --rm -e DOMAIN=example.test -e REDIRECT_DOMAIN=old.example.test -e REDIRECT_STATUS=302 -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+            docker run --rm --entrypoint /bin/promtool -v "$PWD/deploy/observability:/etc/prometheus:ro" prom/prometheus:v3.14.0 check config /etc/prometheus/prometheus.yml
+          ) &
+          config=$!
+          npm ci --prefix server --prefer-offline
+          server/node_modules/.bin/tsc --noEmit -p server/tsconfig.json &
+          types=$!
+          # The full server suite requires the private archive.
+          DATA_DIR=/tmp/ufcsh-ci-no-archive DB_INIT=0 NO_SYNC=1 API_WORKERS=0 node --test \
+            server/src/admin-http.test.ts server/src/observability.test.ts server/src/repair-guard.test.ts \
+            server/src/deploy-fetch-lock.test.ts server/src/agent-workflow.test.ts server/src/delivery.test.ts \
+            server/src/migrations.test.ts server/src/mcp.test.ts server/src/mcp-history.test.ts
+          wait "$types"
+          wait "$config"
+
+  client:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,46 +53,40 @@ jobs:
           cache-dependency-path: |
             client/package-lock.json
             server/package-lock.json
-      - name: Check shell syntax
+      - name: Install client and server dependencies
         run: |
-          for file in start dev.sh tools/*.sh deploy/*.sh; do bash -n "$file"; done
-      - name: Install dependencies and validate deployment configuration
-        run: |
-          (
-            DOMAIN=example.test DEFAULT_ADMIN=admin@example.test ADMIN_TOKEN=test GRAFANA_ADMIN_PASSWORD=test docker compose --profile observability config --quiet
-            docker run --rm -e DOMAIN=example.test -e REDIRECT_DOMAIN=old.example.test -e REDIRECT_STATUS=302 -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
-            docker run --rm --entrypoint /bin/promtool -v "$PWD/deploy/observability:/etc/prometheus:ro" prom/prometheus:v3.14.0 check config /etc/prometheus/prometheus.yml
-          ) &
-          config=$!
-          npm ci --prefix server &
+          npm ci --prefix server --prefer-offline &
           server_install=$!
-          npm ci --prefix client
+          npm ci --prefix client --prefer-offline
           wait "$server_install"
-          wait "$config"
-      # Only the budget and HTTP checks need Vite's output. Keep the other
-      # checks independent and wait on each PID so any failure fails CI.
-      - name: Check types, behavior, lint, bundle budget and HTTP security
+      # Share the install. Only the budget and HTTP checks need Vite's output.
+      - name: Check client types, tests, lint, bundle budget and HTTP security
         run: |
-          server/node_modules/.bin/tsc --noEmit -p server/tsconfig.json &
-          server_types=$!
           npm run typecheck --prefix client &
-          client_types=$!
+          types=$!
           npm test --prefix client &
-          client_tests=$!
-          # The full server suite also needs the private archive.
-          DATA_DIR=/tmp/ufcsh-ci-no-archive DB_INIT=0 NO_SYNC=1 API_WORKERS=0 node --test \
-            server/src/admin-http.test.ts server/src/observability.test.ts server/src/repair-guard.test.ts \
-            server/src/deploy-fetch-lock.test.ts server/src/agent-workflow.test.ts server/src/delivery.test.ts \
-            server/src/migrations.test.ts server/src/mcp.test.ts server/src/mcp-history.test.ts &
-          server_tests=$!
+          tests=$!
           npm run lint --prefix client
           npm run bundle --prefix client
           node client/scripts/bundle-budget.ts
           node --test server/src/security-http.test.ts
-          wait "$client_tests"
-          wait "$server_tests"
-          wait "$client_types"
-          wait "$server_types"
+          wait "$types"
+          wait "$tests"
+
+  # Branch protection and tools/pr-lib.sh require this exact job name.
+  checks:
+    if: always()
+    needs: [server, client]
+    runs-on: ubuntu-slim
+    steps:
+      - name: Require every job to pass
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          test -n "$RESULTS"
+          for result in $RESULTS; do
+            test "$result" = success || exit 1
+          done
 
   deploy-production:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
