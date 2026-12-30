@@ -90,6 +90,7 @@ if ! systemctl --user is-active --quiet "$unit"; then
   systemctl --user reset-failed "$unit" 2>/dev/null || true
   systemd-run --user --quiet --collect --unit "$unit" --working-directory "$root" -p MemoryMax=2G \
     --setenv=PATH="$PATH" --setenv=NODE_ENV=development --setenv=HOST=127.0.0.1 \
+    --setenv=NODE_COMPILE_CACHE="$state/node-compile-cache" \
     --setenv=PORT=$((port + 1000)) --setenv=DATA_DIR="$state/data" --setenv=API_WORKERS=0 \
     --setenv=SYNC_MODE=inline --setenv=NO_SYNC="${TS_NO_SYNC:-1}" --setenv=DISABLE_REPAIRS=1 \
     --setenv=SITE_ORIGIN="$origin" --setenv=VITE_SITE_ORIGIN="$origin" \

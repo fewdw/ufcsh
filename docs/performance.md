@@ -773,6 +773,25 @@ cache); the archive copy is 0.5 s. Two previews ran side by side on ports 5101 a
 through Tailscale Serve. Vite returned 403 for an unknown `Host` and for `/@fs`
 paths outside `client/`.
 
+## Preview hot reloads (2026-12-29)
+
+On dev-pc with Node 26.10.0, touch `server/src/index.ts` in a running
+preview, wait for the old API process to exit, then poll `/readyz` every
+250 ms and fetch `/`. Measure the change in the preview unit's systemd
+`CPUUsageNSec` and the elapsed time. Three-run medians with the same
+development snapshot and no browser traffic:
+
+| API reload | CPU seconds | Elapsed seconds |
+| --- | ---: | ---: |
+| Default Node settings | 1.80 | 1.43 |
+| Warm compile cache | 1.20 | 1.17 |
+
+The elapsed difference is about one polling interval. The compile cache
+in `.local-preview/node-compile-cache` occupied 7.5 MiB after the watched
+reloads. Node wrote the API cache on the first watched restart. Repeated
+service stops and starts alone gave little benefit in this test. Two
+successive edits to the entry point both ran with caching enabled.
+
 ## Mobile sheet scrolling (2026-10-05)
 
 The sheet drag handler used to claim downward gestures inside a scrolled list,
