@@ -656,6 +656,16 @@ formatters in `client/src/format.ts` are now module constants. The rows are
 memoized plain anchors, and the list routes a plain click itself, so a step
 redraws only the two rows whose selection changed.
 
+## Concurrent preview commands (2026-12-29)
+
+Timed two worktrees with a stubbed three-second service stop, working
+port files and immediate readiness in the second checkout. Starting the
+other preview took 3.027 s at `02d9435` and 0.037 s with the shorter global
+lock. Starting the same preview still waited 2.977 s. In 15 simultaneous
+first starts the two checkouts always reserved different ports. A live
+repeat start took 0.066 s. This measures contention only. A new preview
+still needs its own dependencies, data copy and readiness checks.
+
 ## Local Tailscale previews (2026-10-05)
 
 Measured with `/usr/bin/time ./start` on the home server (12 cores, 31 GiB RAM,
