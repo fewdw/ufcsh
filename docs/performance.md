@@ -3,6 +3,43 @@
 Measure first, then change what the measurement points at. This page records
 the targets, how to measure against them, and the last measured results.
 
+## Test audit (2026-12-30)
+
+On `c6cef03`, ten consecutive runs of `./tools/test-server.sh` and
+`npm test --prefix client` passed all 976 server and 220 client cases each
+time. With the client built first, the same nightly seed and Node 26.10.0,
+the median combined wall time was 461.7 s (447.5–544.5 s). Timing starts
+after admission to the heavy slot and includes copying the seed. A setup
+run without a built client failed the HTTP checks and is excluded.
+
+The 30 days ending 2026-12-29 21:11 UTC had 23 PR CI runs, all successful
+on their first attempt. Median creation-to-completion time was 55 s.
+Zero observed flaky failures does not establish a zero failure rate.
+CI only runs the archive-independent server tests.
+
+### Good tests
+
+Local failures tied to fixes during that window identify these regression
+cases worth preserving, even where the setup costs more than a unit test.
+
+- [#436](https://github.com/fewdw/ufcsh/pull/436) — `migrations.test.ts`
+  caught startup continuing past a failed column migration.
+- [#442](https://github.com/fewdw/ufcsh/pull/442) — `calendar.test.ts`
+  exposed omitted unplaced bouts. The partial and unsplit feed cases in
+  `card-sections.test.ts` caught lost placements and event identity.
+  The published split case in `card-schedule.test.ts` caught incorrect
+  ordering in the draft fix.
+- [#425](https://github.com/fewdw/ufcsh/pull/425) — the two-read cancellation
+  case in `card-sections.test.ts` exercises a real stale listing. Its local
+  failures included fixture problems, so it is retained as a regression
+  example without counting those failures as product bugs.
+
+A changing live record, obsolete sign-in fixtures and missing client assets
+also caused local failures. The historical cutoff and updated fixtures
+already address the first two. Build the client before the full suite.
+Local history is limited to retained agent output. Repeated log excerpts
+and overlapping transcripts are not independent failures.
+
 ## Parallel CI jobs (2026-12-29)
 
 GitHub Actions recorded 30 successful CI runs in the preceding 30 days
