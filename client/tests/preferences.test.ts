@@ -66,11 +66,12 @@ test("an unreadable store reads as defaults instead of throwing", () => withStor
   assert.equal(readPreference("discussion:sort", "top"), "new");
 }));
 
-test("a full store gives up saved page answers to keep a reader's choice", () => withStore(new Store(2_000), async () => {
+test("a full store gives up saved page answers to keep a reader's choice", t => withStore(new Store(2_000), async () => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const snapshots = await import("../src/snapshots.ts?full=1");
   const { storeLocal } = await import("../src/preferences.ts?full=1");
   snapshots.writeSnapshot("/api/events", JSON.stringify("x".repeat(1_700)));
-  await new Promise(resolve => setTimeout(resolve, 230));
+  t.mock.timers.runAll();
   assert.ok(snapshots.readSnapshot("/api/events"), "the cache filled the quota");
   storeLocal("ufcsh:settings:v1", JSON.stringify({ theme: "dark", padding: "y".repeat(400) }));
   assert.match(localStorage.getItem("ufcsh:settings:v1") ?? "", /dark/);

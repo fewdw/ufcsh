@@ -20,8 +20,14 @@ a table of examples, including cases that must remain unchanged.
 
 ## Fast feedback
 
-On a fresh checkout, `./start` installs both projects. For server work alone,
-`./tools/heavy.sh npm ci --prefix server` is enough to start testing.
+On a fresh checkout, `./start` installs both projects. For just one project,
+use `./tools/install.sh server` or `./tools/install.sh client`. Both go through
+the heavy wrapper. Each fresh checkout can restore its own writable copy
+of a clean install from the common Git directory. The cache keeps the last
+install per project and matches both package files, Node, npm, OS and CPU
+architecture. Reinstalls, local dependencies, lifecycle hooks and custom npm
+settings such as a user .npmrc use npm directly. For a clean install without
+the cache, run `./tools/heavy.sh npm ci --prefix server` (or `client`).
 
 ```sh
 ./tools/test-server.sh card-sections.test.ts bfo-boards.test.ts
@@ -35,6 +41,20 @@ be a standalone snapshot from `tools/refresh-seed.sh`. For a private database
 with pending WAL writes, use `DATA_DIR=/absolute/private/path ./tools/heavy.sh npm test --prefix server`
 so SQLite takes a consistent backup. The scoring migration test uses invented
 accounts. No private seed goes to GitHub Actions.
+
+### Keep large results out of the conversation
+
+Save verbose output locally to investigate failures without repeating the
+check. This preserves the exit code on failure and keeps stderr visible.
+
+```sh
+mkdir -p .local-preview
+npm test --prefix client >.local-preview/client-tests.log && tail -n 8 .local-preview/client-tests.log
+```
+
+Use distinct names for concurrent checks. Inspect failures in the saved log
+and keep private data out of chat and PRs. When splitting a review, give each
+reviewer the relevant paths and test results so they can skip repeated discovery.
 
 ## Merge and release recovery
 

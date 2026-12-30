@@ -58,6 +58,32 @@ The preview runs without workers. Its first search and fighter reads included
 cold index setup and took 4.9 and 3.0 seconds respectively. The normal query
 worker warms those indexes before readiness.
 
+## Dependency installs in fresh worktrees (2026-12-29)
+
+Measured on dev-pc with Node 26.10.0, npm 11.19.1 and a warm npm download
+cache. Ran three clean installs with `npm ci --no-audit --no-fund`, then one
+cache fill and three restores via `tools/install.sh` per project. Removed
+the previous install before each run. Times exclude heavy slot admission.
+
+| Project | Median clean | First fill | Median restore | Disk per archive |
+| --- | ---: | ---: | ---: | ---: |
+| Client | 5.439 s | 8.897 s | 0.979 s | 210 MiB |
+| Server | 1.318 s | 1.554 s | 0.308 s | 68 MiB |
+
+The first install after a manifest or runtime change pays to write the
+archive. The three client restores took 0.977 to 4.808 s. A subsequent
+live checkout took 7.607 s to restore under load, so a hit can still be
+slow. Compared restored file contents and symlink targets with the clean
+install and checked Vite and the native image library. No files are shared
+between live installs. CI and deployment still run their own installs.
+
+With the independent preview locks and second heavy slot on develop, timed
+`./start` through readiness with existing preview data and both dependency
+directories moved aside. A client manifest change forced a client install
+and the server cache hit (10.95 s total). Moving the directories aside again
+and restoring both took 3.04 s total. Both previews passed readiness. The
+restored files matched the prior installs outside Vite's generated caches.
+
 ## Upcoming sportsbook odds (2026-12-13)
 
 Compared `8299192` with the board-first scheduler on dev-pc, Node 26.10.0.
@@ -124,6 +150,24 @@ estimate. One queued run took 281 seconds including the wait and setup, with
 7.9 seconds in the test runner. Track the slot wait separately from test time
 before raising concurrency or changing memory limits.
 
+## Client test processes (2026-12-29)
+
+On dev-pc with Node 26.10.0, time the client test command directly with
+`/usr/bin/time` and add user and system time for CPU cost. Medians of three
+runs across 48 files and 220 tests, under varying load:
+
+| Mode | CPU seconds | Elapsed seconds |
+| --- | ---: | ---: |
+| Process per file | 16.41 | 3.89 |
+| One process, real snapshot timers | 6.76 | 4.99 |
+| One process, mock snapshot timers | 6.52 | 3.10 |
+
+The eight 230 ms waits overlapped other files when isolated. In one process
+they ran in sequence. The tests now run the pending callbacks explicitly.
+Files share globals and module state, so restore any mocks and check order
+dependence with `node --test --test-isolation=none --test-randomize tests/*.test.ts`
+from `client/`. For a comparison in separate processes, omit both flags.
+
 ## Opening a card and caching matchups (2026-12-13)
 
 Compared production builds of `7f7deb0` and this branch on dev-pc with Node
@@ -153,6 +197,30 @@ forced garbage collection with `node --expose-gc`, the increase in
 The cache charged 867,616 bytes including keys in both runs. Each entry now
 retains just the encoded bytes in its own buffer. This measures retained
 buffer memory and excludes other process memory.
+
+## Compiling server tests (2026-12-29)
+
+Each test file runs in a separate Node process. The local launcher lets
+those processes reuse compiled modules under `server/node_modules/.cache/node`.
+They still evaluate the modules independently. Each run still gets a new
+copy of the nightly seed.
+
+On dev-pc with Node 26.10.0, run `tools/test-server.sh` with
+`card-sections.test.ts card-schedule.test.ts card-coverage.test.ts
+card-stats.test.ts card-recovery.test.ts cancelled-bouts.test.ts
+calendar.test.ts bfo-boards.test.ts`. Time inside the heavy slot with
+`/usr/bin/time`. All 66 tests passed in seven runs.
+
+| Cache state | Elapsed | CPU (user + system) | Peak RSS |
+| --- | ---: | ---: | ---: |
+| Disabled, median of three | 28.76 s | 39.66 s | 716 MiB |
+| Empty, one run | 27.73 s | 37.11 s | 748 MiB |
+| Warm, median of three | 27.10 s | 35.88 s | 726 MiB |
+
+The cache occupied 5.7 MiB after this sample. These numbers exclude the
+562 seconds waiting for the slot. Other test groups will have different
+import costs. Set `NODE_DISABLE_COMPILE_CACHE=1` to compare or collect
+V8 coverage without cached code.
 
 ## Touch navigation between cards and matchups (2026-12-13)
 
@@ -705,6 +773,25 @@ cache); the archive copy is 0.5 s. Two previews ran side by side on ports 5101 a
 through Tailscale Serve. Vite returned 403 for an unknown `Host` and for `/@fs`
 paths outside `client/`.
 
+## Preview hot reloads (2026-12-29)
+
+On dev-pc with Node 26.10.0, touch `server/src/index.ts` in a running
+preview, wait for the old API process to exit, then poll `/readyz` every
+250 ms and fetch `/`. Measure the change in the preview unit's systemd
+`CPUUsageNSec` and the elapsed time. Three-run medians with the same
+development snapshot and no browser traffic:
+
+| API reload | CPU seconds | Elapsed seconds |
+| --- | ---: | ---: |
+| Default Node settings | 1.80 | 1.43 |
+| Warm compile cache | 1.20 | 1.17 |
+
+The elapsed difference is about one polling interval. The compile cache
+in `.local-preview/node-compile-cache` occupied 7.5 MiB after the watched
+reloads. Node wrote the API cache on the first watched restart. Repeated
+service stops and starts alone gave little benefit in this test. Two
+successive edits to the entry point both ran with caching enabled.
+
 ## Mobile sheet scrolling (2026-10-05)
 
 The sheet drag handler used to claim downward gestures inside a scrolled list,
@@ -723,6 +810,17 @@ another 125 px in the following 500 ms. Distances depend on input timing; this
 checks native gesture ownership and momentum, not a frame-rate target or an
 iOS device measurement. Regression tests also cover reaching the top mid-swipe,
 reversals, fresh top pulls, header pulls, taps, cancellation, and desktop behavior.
+
+## Agent context (2026-12-29)
+
+Local tool results repeatedly included both tables from the project map.
+At `02d9435` on dev-pc, `wc -c` measured 30,569 bytes for the full map.
+The outline command in `AGENTS.md` returned
+4,767 bytes and a case-insensitive numbered search for `polling` returned
+both complete matching rows in 1,475 bytes. For the 220 client tests, a
+passing npm log was 18,785 bytes, with 120 bytes in the final eight lines.
+These are output sizes. Actual model usage varies with tool truncation,
+caching and how much additional context the task needs.
 
 ## Agent workflow and deployment (2026-10-04)
 
@@ -758,6 +856,23 @@ readiness window. Its deadline is now 30 seconds to accommodate full-archive
 warm-up on this shared host; the affected check passed in 11.9 s after the change.
 Do not repeat the entire suite for unrelated edits;
 rerun affected checks. No browser was launched for infrastructure verification.
+
+## Server type checks (2026-12-29)
+
+On dev-pc with Node 26.10.0, run `server/node_modules/.bin/tsc --noEmit -p
+server/tsconfig.json` through `tools/heavy.sh`. Time the compiler inside
+the slot with `/usr/bin/time`, adding user and system time for CPU cost.
+The table gives medians of three checks without edits, excluding queue time.
+
+| Check | Elapsed | CPU | Peak RSS |
+| --- | ---: | ---: | ---: |
+| With `--incremental false` | 7.78 s | 17.21 s | 597 MiB |
+| Repeat with build info | 2.15 s | 5.44 s | 379 MiB |
+
+The first incremental check took 7.74 s and wrote 156 KiB under this
+worktree's `server/node_modules/.tmp`. A clean install removes it. Savings
+depend on the affected imports and apply to repeat checks in one checkout.
+A clean CI run still checks the whole project.
 
 ## Targets
 
