@@ -433,7 +433,10 @@ test("the feed places every bout, late additions included, in card order", () =>
   ] } };
   assert.deepEqual(parseFeedSegments(incomplete, [1, 6]), parseFeedSegments(feed, [1, 6]));
   const duplicateOrder = { LiveEventDetail: { FightCard: [...feed.LiveEventDetail.FightCard, bout(18, 1, "Main", "Kody Steele", "Noah Gugnon")] } };
-  assert.deepEqual(parseFeedSegments(duplicateOrder, [1, 6]), []);
+  const tied = parseFeedSegments(duplicateOrder, [1, 6]);
+  assert.deepEqual(tied.filter(bout => !bout.ambiguousOrder), parseFeedSegments(feed, [1, 6]).slice(1),
+    "a tie at the top keeps the confirmed prelims");
+  assert.deepEqual(tied.filter(bout => bout.ambiguousOrder).map(bout => bout.f1), ["Alexander Volkanovski", "Kody Steele"]);
 });
 
 test("reads an athlete's roster status in English or French", () => {

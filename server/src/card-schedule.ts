@@ -104,7 +104,8 @@ function placementsByPair(bouts: ScrapedFeedBout[], page?: Map<string, Placement
   const indexed = new Map<string, Placement | null>();
   bouts.forEach((bout, position) => {
     const key = pairKey(bout.f1, bout.f2);
-    const segment = bout.segment ?? page?.get(key)?.segment;
+    // A tied position needs a verified page order, not just a section.
+    const segment = bout.ambiguousOrder ? null : bout.segment ?? page?.get(key)?.segment;
     indexed.set(key, segment && !indexed.has(key) ? { segment, position } : null);
   });
   return indexed;
@@ -121,7 +122,7 @@ export function assignPlacements(
 ): Map<string, Placement> {
   const published = placementsByPair(page);
   const listed = placementsByPair(feed, published);
-  const pageCompletesFeed = feed.some(bout => !bout.segment)
+  const pageCompletesFeed = feed.some(bout => !bout.segment || bout.ambiguousOrder)
     && page.length === feed.length && listed.size === feed.length
     && feed.every(({ f1, f2, segment }) => {
       const placement = published.get(pairKey(f1, f2));
