@@ -759,6 +759,23 @@ warm-up on this shared host; the affected check passed in 11.9 s after the chang
 Do not repeat the entire suite for unrelated edits;
 rerun affected checks. No browser was launched for infrastructure verification.
 
+## Server type checks (2026-12-29)
+
+On dev-pc with Node 26.10.0, run `server/node_modules/.bin/tsc --noEmit -p
+server/tsconfig.json` through `tools/heavy.sh`. Time the compiler inside
+the slot with `/usr/bin/time`, adding user and system time for CPU cost.
+The table gives medians of three checks without edits, excluding queue time.
+
+| Check | Elapsed | CPU | Peak RSS |
+| --- | ---: | ---: | ---: |
+| With `--incremental false` | 7.78 s | 17.21 s | 597 MiB |
+| Repeat with build info | 2.15 s | 5.44 s | 379 MiB |
+
+The first incremental check took 7.74 s and wrote 156 KiB under this
+worktree's `server/node_modules/.tmp`. A clean install removes it. Savings
+depend on the affected imports and apply to repeat checks in one checkout.
+A clean CI run still checks the whole project.
+
 ## Targets
 
 | Measure | Target |
