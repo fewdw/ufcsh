@@ -305,7 +305,8 @@ test("sync reads the event feed without depending on the broken first fight feed
   assert.equal(visited.length, 2);
   assert.deepEqual(card.segments, [{ segment: "main", f1: "Renato Moicano", f2: "Tom Nolan" }]);
   // This feed names no segments, so only the page's list can place the bout.
-  assert.deepEqual(card.feedSegments, []);
+  assert.deepEqual(card.feedSegments, [{ segment: null, f1: "Renato Moicano", f2: "Tom Nolan" }]);
+  assert.equal(card.feedWhole, false);
   assert.equal(card.rounds?.[0].rounds, 5);
   assert.equal(card.info?.venue, "Meta Apex");
 });
@@ -422,7 +423,9 @@ test("the feed places every bout, late additions included, in card order", () =>
   // the three assignments this same event's feed already publishes.
   assert.deepEqual(parseFeedSegments(feed, [1, 99]), []);
   const unknown = { LiveEventDetail: { FightCard: [...feed.LiveEventDetail.FightCard, bout(15, 15, "Prelims3", "Kody Steele", "Noah Gugnon")] } };
-  assert.deepEqual(parseFeedSegments(unknown, [1, 6]), parseFeedSegments(feed, [1, 6]));
+  assert.deepEqual(parseFeedSegments(unknown, [1, 6]), [
+    ...parseFeedSegments(feed, [1, 6]), { segment: null, f1: "Kody Steele", f2: "Noah Gugnon" },
+  ]);
   const incomplete = { LiveEventDetail: { FightCard: [
     ...feed.LiveEventDetail.FightCard,
     { ...bout(16, 16, "Main", "Kody Steele", "Noah Gugnon"), Fighters: [] },
