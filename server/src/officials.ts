@@ -207,14 +207,6 @@ export function officialsIndex(): OfficialsIndex {
   return cached;
 }
 
-/** The person a printed name belongs to: their address and tidied name. */
-export function officialIdentity(kind: Kind, name: string | null | undefined): { slug: string; name: string } | null {
-  const key = officialKey(name);
-  if (!key) return null;
-  const identity = (kind === "judge" ? officialsIndex().judges : officialsIndex().referees).get(key);
-  return identity ? { slug: identity.slug, name: identity.name } : null;
-}
-
 /** The profile address for a name printed on a card, or null when there is none. */
 export function officialSlug(kind: Kind, name: string | null | undefined): string | null {
   const key = officialKey(name);
