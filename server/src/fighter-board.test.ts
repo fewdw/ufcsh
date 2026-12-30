@@ -7,7 +7,7 @@ const veteran = () => [...fightIndex().fighters.values()].sort((a, b) => b.fight
 
 test("the full board ranks every reading with a competition rank inside its field", () => {
   const fighter = veteran();
-  if (!fighter) return;
+  assert.ok(fighter);
   const board = fighterBoard(fighter.id, "ufc")!;
   assert.equal(board.scope, "ufc");
   assert.ok(board.stats.length > 20);
@@ -22,10 +22,10 @@ test("the full board ranks every reading with a competition rank inside its fiel
 
 test("a weight class reading counts only bouts fought there", () => {
   const fighter = veteran();
-  if (!fighter) return;
+  assert.ok(fighter);
   const all = fighterBoard(fighter.id, "ufc")!;
   const division = all.scopes.find((scope) => scope.key !== "ufc");
-  if (!division) return;
+  assert.ok(division);
   const board = fighterBoard(fighter.id, division.key)!;
   assert.equal(board.scope, division.key);
   assert.equal(board.bouts, division.bouts);
@@ -34,7 +34,7 @@ test("a weight class reading counts only bouts fought there", () => {
 
 test("absorbing the most is ranked but never mistaken for a strength", () => {
   const fighter = veteran();
-  if (!fighter) return;
+  assert.ok(fighter);
   const board = fighterBoard(fighter.id, "ufc")!;
   for (const stat of board.stats) {
     if (/:(scored|attempted):taken:/.test(stat.key) || stat.key === "favoriteLosses") assert.equal(stat.unwanted, true, stat.key);

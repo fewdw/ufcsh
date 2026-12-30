@@ -137,8 +137,6 @@ test("the owner can add and remove administrators but never themselves", async (
   assert.equal(removedOwner.status, 403);
   const removed = await request("admins?email=friend@example.com", { method: "DELETE" });
   assert.deepEqual((await removed.json() as any).admins.map((a: any) => a.email), [OWNER]);
-  // A newly added administrator gets in immediately, with no sign-in dance.
-  await request("admins", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: "friend@example.com" }) });
 });
 
 test("opening a round releases it for scoring and reports the bout back", async (t) => {

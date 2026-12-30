@@ -7,7 +7,7 @@ import { resolvePublicApi } from "./api.ts";
 import { kalshiDetail } from "./odds-sides.ts";
 import { comingOddsFreshness } from "./sync-status.ts";
 import { unmatchedBouts } from "./odds-unmatched.ts";
-import { bugReport, runBugAction, unmatchedSourceBouts } from "./bugs.ts";
+import { oddsMissingTotals, runBugAction, unmatchedSourceBouts } from "./bugs.ts";
 import type { KalshiBout } from "./scrape/kalshi.ts";
 
 const board = (link: string) => `<table class="odds-table">
@@ -88,7 +88,7 @@ test("a completed card's final props are re-read only on an admin's request, whi
   });
   const labels = (id: string) => JSON.parse((db.prepare("SELECT markets_json FROM method_odds WHERE fight_id = ?").get(id) as { markets_json: string }).markets_json)
     .additional.map((quote: { label: string; prices: { line: string }[] }) => `${quote.label} ${quote.prices[0].line}`);
-  const flagged = () => bugReport().checks.find((check) => check.id === "odds-missing-totals")!.items.map((item) => item.key).filter((key) => key === bfo || key === fo).sort();
+  const flagged = () => oddsMissingTotals().items.map((item) => item.key).filter((key) => key === bfo || key === fo).sort();
   assert.deepEqual(flagged(), [bfo, fo]);
 
   await syncMethodOddsForEvent(eventId);

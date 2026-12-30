@@ -1,14 +1,11 @@
 import test from "node:test";
+import { emptyNews } from "./news-fixture.ts";
+import { mockFetch } from "./mock-fetch.ts";
 import assert from "node:assert/strict";
 import { db, getMeta, setMeta } from "./db.ts";
 import { isUfcNews, nameIndex, newsToJudge, newsView, syncNews, type NewsStory } from "./news.ts";
 import { articleText, judgeNews, newsAiStatus, setNewsAi } from "./news-ai.ts";
 import { NEWS_FEEDS, parseFeed, type FeedItem } from "./scrape/news.ts";
-
-function restore(rows: unknown[]) {
-  const insert = db.prepare("INSERT INTO news (url, source, title, summary, categories, published_at, seen_at, ai_keep, ai_same, ai_summary) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-  for (const row of rows as any[]) insert.run(row.url, row.source, row.title, row.summary, row.categories, row.published_at, row.seen_at, row.ai_keep, row.ai_same, row.ai_summary);
-}
 
 test("RSS, Atom and Google News items read the same way", () => {
   const rss = parseFeed(`<rss xmlns:media="http://search.yahoo.com/mrss/"><channel><item>
@@ -45,64 +42,52 @@ test("UFC news is told apart from the rest of MMA", () => {
   assert.equal(isUfcNews({ title: "Channel finder page for UFC fans", categories: [] }, false, [], active), false);
 });
 
-test("a read keeps each outlet's own items, survives a failed feed and dates scheduled posts when seen", async () => {
-  const saved = { rows: db.prepare("SELECT * FROM news").all() };
-  try {
-    db.exec("DELETE FROM news");
-    const now = Date.now();
-    const item = (url: string, extra: Partial<FeedItem> = {}): FeedItem => ({ url, title: `UFC story ${url}`, summary: "", categories: [], published: now - 3_600_000, ...extra });
-    await syncNews(async (url) => {
-      if (url.includes("sherdog")) throw new Error("HTTP 503");
-      if (url.includes("site:ufc.com")) return [item("https://ufc.com/1", { site: "ufc.com", title: "UFC 333 bout order announced tonight" }), item("https://jp.ufc.com/1", { site: "jp.ufc.com" })];
-      if (url.includes("mmafighting")) return [item("https://mmafighting.com/later", { published: now + 86_400_000, title: "Mailbag: banning oblique kicks in the UFC" })];
-      return [];
-    });
-    const stored = db.prepare("SELECT url, source, published_at FROM news").all() as { url: string; source: string; published_at: number }[];
-    assert.deepEqual(stored.map((row) => row.url).sort(), ["https://mmafighting.com/later", "https://ufc.com/1"]);
-    assert.ok(stored.find((row) => row.url.includes("later"))!.published_at <= Date.now());
-    assert.match(getMeta("news_feed:Sherdog") ?? "", /HTTP 503/);
-    const view = newsView() as { sources: { name: string; ok: boolean }[]; latest: NewsStory[] };
-    assert.equal(view.sources.length, NEWS_FEEDS.length);
-    assert.equal(view.sources.find((source) => source.name === "Sherdog")!.ok, false);
-    assert.equal(view.latest.length, 2);
-    // Newest first, always: the later report leads.
-    assert.ok(view.latest[0].published_at >= view.latest[1].published_at);
+test("a read keeps each outlet's own items, survives a failed feed and dates scheduled posts when seen", async t => {
+  emptyNews(t);
+  const now = Date.now();
+  const item = (url: string, extra: Partial<FeedItem> = {}): FeedItem => ({ url, title: `UFC story ${url}`, summary: "", categories: [], published: now - 3_600_000, ...extra });
+  await syncNews(async (url) => {
+    if (url.includes("sherdog")) throw new Error("HTTP 503");
+    if (url.includes("site:ufc.com")) return [item("https://ufc.com/1", { site: "ufc.com", title: "UFC 333 bout order announced tonight" }), item("https://jp.ufc.com/1", { site: "jp.ufc.com" })];
+    if (url.includes("mmafighting")) return [item("https://mmafighting.com/later", { published: now + 86_400_000, title: "Mailbag: banning oblique kicks in the UFC" })];
+    return [];
+  });
+  const stored = db.prepare("SELECT url, source, published_at FROM news").all() as { url: string; source: string; published_at: number }[];
+  assert.deepEqual(stored.map((row) => row.url).sort(), ["https://mmafighting.com/later", "https://ufc.com/1"]);
+  assert.ok(stored.find((row) => row.url.includes("later"))!.published_at <= Date.now());
+  assert.match(getMeta("news_feed:Sherdog") ?? "", /HTTP 503/);
+  const view = newsView() as { sources: { name: string; ok: boolean }[]; latest: NewsStory[] };
+  assert.equal(view.sources.length, NEWS_FEEDS.length);
+  assert.equal(view.sources.find((source) => source.name === "Sherdog")!.ok, false);
+  assert.equal(view.latest.length, 2);
+  // Newest first, always: the later report leads.
+  assert.ok(view.latest[0].published_at >= view.latest[1].published_at);
 
-    // An outlet switched off takes its stories with it; a search finds by headline.
-    const page = (query: string) => newsView(new URLSearchParams(query)) as { latest: NewsStory[]; total: number };
-    const without = page("off=UFC.com");
-    assert.deepEqual(without.latest.map((story) => story.source), ["MMA Fighting"]);
-    const found = page("q=oblique kick");
-    assert.deepEqual(found.latest.map((story) => story.url), ["https://mmafighting.com/later"]);
-    assert.equal(page("offset=30").latest.length, 0);
-  } finally {
-    db.exec("DELETE FROM news");
-    restore(saved.rows);
-  }
+  // An outlet switched off takes its stories with it; a search finds by headline.
+  const page = (query: string) => newsView(new URLSearchParams(query)) as { latest: NewsStory[]; total: number };
+  const without = page("off=UFC.com");
+  assert.deepEqual(without.latest.map((story) => story.source), ["MMA Fighting"]);
+  const found = page("q=oblique kick");
+  assert.deepEqual(found.latest.map((story) => story.url), ["https://mmafighting.com/later"]);
+  assert.equal(page("offset=30").latest.length, 0);
 });
 
-test("a fighter's news reaches past the fortnight /news shows, up to a month", async () => {
-  const saved = { rows: db.prepare("SELECT * FROM news").all() };
-  try {
-    db.exec("DELETE FROM news");
-    const fighter = [...nameIndex().full.values()].find((named) => named !== null)!;
-    const now = Date.now();
-    const item = (url: string, title: string, days: number): FeedItem => ({ url, title, summary: "", categories: [], published: now - days * 86_400_000 });
-    await syncNews(async (url) => url.includes("mmafighting") ? [
-      item("https://mmafighting.com/new", `${fighter.name} books next UFC fight`, 1),
-      item("https://mmafighting.com/old", `${fighter.name} wins at UFC event tonight`, 20),
-      item("https://mmafighting.com/stale", `${fighter.name} signs new UFC contract`, 40),
-      item("https://mmafighting.com/other", "UFC announces new broadcast partner deal", 2),
-    ] : []);
-    const page = (query: string) => newsView(new URLSearchParams(query)) as { latest: NewsStory[]; total: number };
-    const theirs = page(`fighter=${fighter.id}`);
-    assert.deepEqual(theirs.latest.map((story) => story.url), ["https://mmafighting.com/new", "https://mmafighting.com/old"]);
-    const all = page("");
-    assert.deepEqual(all.latest.map((story) => story.url), ["https://mmafighting.com/new", "https://mmafighting.com/other"]);
-  } finally {
-    db.exec("DELETE FROM news");
-    restore(saved.rows);
-  }
+test("a fighter's news reaches past the fortnight /news shows, up to a month", async t => {
+  emptyNews(t);
+  const fighter = [...nameIndex().full.values()].find((named) => named !== null)!;
+  const now = Date.now();
+  const item = (url: string, title: string, days: number): FeedItem => ({ url, title, summary: "", categories: [], published: now - days * 86_400_000 });
+  await syncNews(async (url) => url.includes("mmafighting") ? [
+    item("https://mmafighting.com/new", `${fighter.name} books next UFC fight`, 1),
+    item("https://mmafighting.com/old", `${fighter.name} wins at UFC event tonight`, 20),
+    item("https://mmafighting.com/stale", `${fighter.name} signs new UFC contract`, 40),
+    item("https://mmafighting.com/other", "UFC announces new broadcast partner deal", 2),
+  ] : []);
+  const page = (query: string) => newsView(new URLSearchParams(query)) as { latest: NewsStory[]; total: number };
+  const theirs = page(`fighter=${fighter.id}`);
+  assert.deepEqual(theirs.latest.map((story) => story.url), ["https://mmafighting.com/new", "https://mmafighting.com/old"]);
+  const all = page("");
+  assert.deepEqual(all.latest.map((story) => story.url), ["https://mmafighting.com/new", "https://mmafighting.com/other"]);
 });
 
 test("AI starts off even with a key until an administrator enables it", async () => {
@@ -131,14 +116,12 @@ test("AI starts off even with a key until an administrator enables it", async ()
   }
 });
 
-test("Gemini's reading drops what isn't news, folds a repeat into its story and summarizes it", async () => {
-  const saved = { rows: db.prepare("SELECT * FROM news").all() };
+test("Gemini's reading drops what isn't news, folds a repeat into its story and summarizes it", async t => {
+  emptyNews(t);
   const realFetch = globalThis.fetch;
   const key = process.env.GEMINI_API_KEY;
-  const off = getMeta("news_ai_off") ?? "1";
   try {
     setMeta("news_ai_off", "0");
-    db.exec("DELETE FROM news");
     const now = Date.now();
     const item = (url: string, title: string, hours: number): FeedItem => ({ url, title, summary: "", categories: [], published: now - hours * 3_600_000 });
     await syncNews(async (url) => url.includes("mmafighting") ? [item("https://mmafighting.com/booked", "UFC books Jones against Aspinall for November", 5)]
@@ -199,17 +182,12 @@ test("Gemini's reading drops what isn't news, folds a repeat into its story and 
     globalThis.fetch = realFetch;
     if (key === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = key;
-    db.exec("DELETE FROM news");
-    restore(saved.rows);
-    setMeta("news_ai_off", off);
   }
 });
 
-test("news stands as the feeds built it when Gemini fails, and the stories wait for the next pass", async () => {
-  const saved = { rows: db.prepare("SELECT * FROM news").all() };
-  const realFetch = globalThis.fetch;
+test("news stands as the feeds built it when Gemini fails, and the stories wait for the next pass", async t => {
+  emptyNews(t);
   const key = process.env.GEMINI_API_KEY;
-  const off = getMeta("news_ai_off") ?? "1";
   try {
     setMeta("news_ai_off", "0");
     db.exec("DELETE FROM news");
@@ -217,7 +195,10 @@ test("news stands as the feeds built it when Gemini fails, and the stories wait 
     const original = newsView();
     delete process.env.GEMINI_API_KEY;
     let requests = 0;
-    globalThis.fetch = (async () => { requests++; throw new Error("Unexpected request"); }) as typeof fetch;
+    const request = mockFetch(t, async (_input: string | URL | Request): Promise<Response> => {
+      requests++;
+      throw new Error("Unexpected request");
+    });
     await judgeNews();
     assert.equal(requests, 0, "no request is sent without an AI key");
     assert.deepEqual(newsView(), original);
@@ -239,34 +220,29 @@ test("news stands as the feeds built it when Gemini fails, and the stories wait 
       () => { throw new TypeError("fetch failed"); },
       () => { throw new DOMException("Timed out", "TimeoutError"); },
     ]) {
-      globalThis.fetch = (async (input: string | URL | Request) => String(input).includes("generativelanguage") ? answer() : new Response("<p>x</p>")) as typeof fetch;
+      request.mock.mockImplementation(async (input: string | URL | Request) => String(input).includes("generativelanguage") ? answer() : new Response("<p>x</p>"));
       await judgeNews();
       assert.ok(getMeta("news_ai_error"));
       assert.deepEqual((newsView() as { latest: NewsStory[] }).latest.map((story) => story.url), ["https://mmafighting.com/a"]);
       assert.equal(newsToJudge().pending.length, 1);
     }
-    globalThis.fetch = (async (input: string | URL | Request) => String(input).includes("generativelanguage")
+    request.mock.mockImplementation(async (input: string | URL | Request) => String(input).includes("generativelanguage")
       ? Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ stories: [{ id: "N1", keep: true, same: "", summary: "" }] }) }] } }] })
-      : new Response("<p>x</p>")) as typeof fetch;
+      : new Response("<p>x</p>"));
     await judgeNews();
     assert.equal(getMeta("news_ai_error"), "");
     assert.equal(newsToJudge().pending.length, 0);
     assert.deepEqual(newsView(), original);
   } finally {
-    globalThis.fetch = realFetch;
     if (key === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = key;
-    db.exec("DELETE FROM news");
-    restore(saved.rows);
-    setMeta("news_ai_off", off);
   }
 });
 
-test("switching AI off stops an active pass before sending or saving more judgments", { timeout: 15_000 }, async () => {
-  const rows = db.prepare("SELECT * FROM news").all();
+test("switching AI off stops an active pass before sending or saving more judgments", { timeout: 15_000 }, async t => {
+  emptyNews(t);
   const realFetch = globalThis.fetch;
   const key = process.env.GEMINI_API_KEY;
-  const off = getMeta("news_ai_off") ?? "1";
   try {
     process.env.GEMINI_API_KEY = "test";
     for (const phase of ["article", "gemini"] as const) {
@@ -312,9 +288,6 @@ test("switching AI off stops an active pass before sending or saving more judgme
     globalThis.fetch = realFetch;
     if (key === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = key;
-    setMeta("news_ai_off", off);
-    db.exec("DELETE FROM news");
-    restore(rows);
   }
 });
 
@@ -324,21 +297,18 @@ test("an article's text is its paragraphs, or the page's when the article holds 
   assert.equal(articleText(`<body><article><p>Embed</p></article><div><p>${long}</p></div></body>`), long.trim());
 });
 
-test("a changed headline resets its AI judgment while an unchanged feed item keeps it", async () => {
-  const saved = db.prepare("SELECT * FROM news").all();
-  try {
-    db.exec("DELETE FROM news");
-    const item: FeedItem = { url: "https://mmafighting.com/updated", title: "UFC books a title fight", summary: "", categories: [], published: Date.now() };
-    const read = async (url: string) => url.includes("mmafighting") ? [item] : [];
-    await syncNews(read);
-    db.prepare("UPDATE news SET ai_keep = 0, ai_same = 'old', ai_summary = 'Old summary'").run();
-    await syncNews(read);
-    assert.equal(db.prepare("SELECT ai_keep FROM news").get()!.ai_keep, 0);
-    item.title = "UFC cancels the title fight after an injury";
-    await syncNews(read);
-    const changed = db.prepare("SELECT ai_keep, ai_same, ai_summary FROM news").get()!;
-    assert.equal(changed.ai_keep, null);
-    assert.equal(changed.ai_same, null);
-    assert.equal(changed.ai_summary, "");
-  } finally { db.exec("DELETE FROM news"); restore(saved); }
+test("a changed headline resets its AI judgment while an unchanged feed item keeps it", async t => {
+  emptyNews(t);
+  const item: FeedItem = { url: "https://mmafighting.com/updated", title: "UFC books a title fight", summary: "", categories: [], published: Date.now() };
+  const read = async (url: string) => url.includes("mmafighting") ? [item] : [];
+  await syncNews(read);
+  db.prepare("UPDATE news SET ai_keep = 0, ai_same = 'old', ai_summary = 'Old summary'").run();
+  await syncNews(read);
+  assert.equal(db.prepare("SELECT ai_keep FROM news").get()!.ai_keep, 0);
+  item.title = "UFC cancels the title fight after an injury";
+  await syncNews(read);
+  const changed = db.prepare("SELECT ai_keep, ai_same, ai_summary FROM news").get()!;
+  assert.equal(changed.ai_keep, null);
+  assert.equal(changed.ai_same, null);
+  assert.equal(changed.ai_summary, "");
 });

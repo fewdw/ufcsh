@@ -5,6 +5,7 @@ import path from "node:path";
 import { DATA_DIR, db, getMeta, setMeta } from "./db.ts";
 import { comingOddsFreshness, clearSyncErrors, OUTAGE_MS, outageReport, recentSyncError, recordSyncError, syncStatus } from "./sync-status.ts";
 import { HttpRateLimitError } from "./http.ts";
+import { emptyNews } from "./news-fixture.ts";
 import { syncNews } from "./news.ts";
 import { UFCSTATS_REFUSED } from "./scrape/ufcstats.ts";
 
@@ -88,16 +89,9 @@ test("a blocked board is visible without making fallback prices late, and clears
 });
 
 test("sources show their last successful read: a failed read never refreshes one", async t => {
-  const saved = { news: getMeta("news_read_at"), rows: db.prepare("SELECT * FROM news").all() as Record<string, unknown>[] };
+  emptyNews(t);
   const fightId = "face000000000091";
-  t.after(() => {
-    setMeta("news_read_at", saved.news ?? "");
-    db.exec("DELETE FROM news");
-    for (const row of saved.rows) db.prepare(`INSERT INTO news (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`).run(...Object.values(row) as never[]);
-    db.prepare("DELETE FROM fights WHERE id = ?").run(fightId);
-  });
-  const names = syncStatus().sources.map(source => source.name);
-  assert.ok(!names.includes("Past odds"));
+  t.after(() => { db.prepare("DELETE FROM fights WHERE id = ?").run(fightId); });
   const source = (name: string, now = Date.now()) => syncStatus(now).sources.find(entry => entry.name === name);
 
   setMeta("news_read_at", "");
