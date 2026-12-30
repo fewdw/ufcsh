@@ -26,9 +26,19 @@ jobs:
       - name: Check deployment configuration, server types and behavior
         run: |
           (
+            # Retry registry failures once. Never retry a failed validation.
+            pull_image() {
+              docker pull "$1" || docker pull "$1"
+            }
+            caddy=caddy:2-alpine
+            prometheus=prom/prometheus:v3.14.0
+            pull_image "$prometheus" &
+            prom_pull=$!
+            pull_image "$caddy"
             DOMAIN=example.test DEFAULT_ADMIN=admin@example.test ADMIN_TOKEN=test GRAFANA_ADMIN_PASSWORD=test docker compose --profile observability config --quiet
-            docker run --rm -e DOMAIN=example.test -e REDIRECT_DOMAIN=old.example.test -e REDIRECT_STATUS=302 -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
-            docker run --rm --entrypoint /bin/promtool -v "$PWD/deploy/observability:/etc/prometheus:ro" prom/prometheus:v3.14.0 check config /etc/prometheus/prometheus.yml
+            docker run --rm -e DOMAIN=example.test -e REDIRECT_DOMAIN=old.example.test -e REDIRECT_STATUS=302 -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" "$caddy" caddy validate --config /etc/caddy/Caddyfile
+            wait "$prom_pull"
+            docker run --rm --entrypoint /bin/promtool -v "$PWD/deploy/observability:/etc/prometheus:ro" "$prometheus" check config /etc/prometheus/prometheus.yml
           ) &
           config=$!
           npm ci --prefix server --prefer-offline
