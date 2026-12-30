@@ -77,6 +77,13 @@ slow. Compared restored file contents and symlink targets with the clean
 install and checked Vite and the native image library. No files are shared
 between live installs. CI and deployment still run their own installs.
 
+With the independent preview locks and second heavy slot on develop, timed
+`./start` through readiness with existing preview data and both dependency
+directories moved aside. A client manifest change forced a client install
+and the server cache hit (10.95 s total). Moving the directories aside again
+and restoring both took 3.04 s total. Both previews passed readiness. The
+restored files matched the prior installs outside Vite's generated caches.
+
 ## Upcoming sportsbook odds (2026-12-13)
 
 Compared `8299192` with the board-first scheduler on dev-pc, Node 26.10.0.
