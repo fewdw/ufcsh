@@ -556,7 +556,7 @@ export async function scrapeEventSchedules(page = 0): Promise<ScrapedEventSchedu
 }
 
 export type ScrapedSegmentBout = { segment: CardSegment; f1: string; f2: string };
-export type ScrapedFeedBout = { segment: CardSegment | null; f1: string; f2: string };
+export type ScrapedFeedBout = { segment: CardSegment | null; f1: string; f2: string; ambiguousOrder?: boolean };
 
 const NARROWER_SEGMENTS: Record<CardSegment, string> = {
   main: ".fight-card-prelims, .fight-card-prelims-early",
@@ -663,16 +663,30 @@ export function parseFeedSegments(feed: unknown, fightIds: number[], pageEventId
   const card = pageFeedCard(feed, fightIds, pageEventId);
   if (!card) return [];
   const bouts: (ScrapedFeedBout & { order: number })[] = [];
+  const counts = new Map<number, { listed: number; placed: number }>();
   for (const fight of card) {
     const segment = FEED_SEGMENT[String(fight?.CardSegment ?? "").trim().toLowerCase()];
     const order = Number(fight?.FightOrder);
     const names = (fight?.Fighters ?? []).map((fighter: any) =>
       cleanText(`${fighter?.Name?.FirstName ?? ""} ${fighter?.Name?.LastName ?? ""}`));
     if (!Number.isInteger(order) || order < 1 || names.length !== 2 || !names[0] || !names[1]) continue;
+    const count = counts.get(order) ?? { listed: 0, placed: 0 };
+    count.listed++;
+    if (segment) count.placed++;
+    counts.set(order, count);
     bouts.push({ segment: segment ?? null, order, f1: names[0], f2: names[1] });
   }
-  if (new Set(bouts.map(bout => bout.order)).size !== bouts.length) return [];
-  return bouts.sort((a, b) => a.order - b.order).map(({ segment, f1, f2 }) => ({ segment, f1, f2 }));
+  // Put the confirmed bout first so a placeholder cannot shift its position.
+  bouts.sort((a, b) => a.order - b.order || Number(!a.segment) - Number(!b.segment));
+  return bouts.map(({ order, segment, f1, f2 }) => {
+    // At a repeated position only a single explicit placement can win.
+    // Keep the other names for checking the page, never guess from array order.
+    const count = counts.get(order)!;
+    if (count.listed > 1 && (!segment || count.placed > 1)) {
+      return { segment, f1, f2, ambiguousOrder: true };
+    }
+    return { segment, f1, f2 };
+  });
 }
 
 /** Where and how a card is staged, as the promotion's own feed states it. */
@@ -855,7 +869,7 @@ export async function scrapeEventCard(slug: string): Promise<{
     }
     const feedSegments = parseFeedSegments(feed, fightIds, pageEventId);
     // Page fallback must never make a partial feed evidence for cancellations.
-    const feedWhole = feedSegments.length === feedCard.length && feedSegments.every(bout => bout.segment);
+    const feedWhole = feedSegments.length === feedCard.length && feedSegments.every(bout => bout.segment && !bout.ambiguousOrder);
     return { segments, feedSegments, feedWhole, rounds: parseCardRounds(feed, fightIds, pageEventId), info };
   } catch (error) {
     // A failed optional feed must not discard the event page's explicit split,

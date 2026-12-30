@@ -2,6 +2,8 @@ import test from "node:test";
 import { mockFetch } from "./mock-fetch.ts";
 import assert from "node:assert/strict";
 import { db } from "./db.ts";
+import { predictionContext } from "./predictions-data.ts";
+import { predictionWindow } from "./predictions.ts";
 import { resolvePublicApi } from "./api.ts";
 import { cancelledBoutsOf } from "./cancelled-bouts.ts";
 import { storeEventDetail, syncEventSegments } from "./sync.ts";
@@ -88,6 +90,13 @@ test("early page sections are stored without a live feed; stale and unmatched pl
   assert.deepEqual(db.prepare("SELECT segment, card_pos FROM fights WHERE event_id = ? ORDER BY ord").all(eventId), placed);
 });
 
+const pageRow = (n: number) => `<div class="c-listing-fight__names-row"><span class="c-listing-fight__corner-name">Red ${n}</span>
+  <span class="c-listing-fight__corner-name">Blue ${n}</span></div>`;
+const feedBout = (n: number, order: number, segment: string | null, red = "Red") => ({
+  FightId: n, FightOrder: order, CardSegment: segment,
+  Fighters: ["Blue", red].map(first => ({ Name: { FirstName: first, LastName: String(n) } })),
+});
+
 test("a partial feed keeps its order and uses page sections only for pairs still on the feed", async t => {
   db.exec("SAVEPOINT partial_feed");
   t.after(() => db.exec("ROLLBACK TO partial_feed; RELEASE partial_feed"));
@@ -96,16 +105,10 @@ test("a partial feed keeps its order and uses page sections only for pairs still
   const insert = db.prepare(`INSERT INTO fights (id, event_id, ord, f1_name, f2_name, segment, card_pos)
     VALUES (?, ?, ?, ?, ?, 'main', ?)`);
   for (const n of [1, 2, 3, 4, 5]) insert.run(`cafc00000000008${n}`, id, n - 1, `Red ${n}`, `Blue ${n}`, n - 1);
-  const row = (n: number) => `<div class="c-listing-fight__names-row"><span class="c-listing-fight__corner-name">Red ${n}</span>
-    <span class="c-listing-fight__corner-name">Blue ${n}</span></div>`;
-  const page = `<div class="fight-card">${row(1)}${row(2)}<div class="fight-card-prelims">${row(3)}${row(4)}</div></div>
+  const page = `<div class="fight-card">${pageRow(1)}${pageRow(2)}<div class="fight-card-prelims">${pageRow(3)}${pageRow(4)}</div></div>
     <script data-drupal-selector="drupal-settings-json">{"eventLiveStats":{"event_fmid":88}}</script>`;
-  const bout = (n: number, order: number, segment: string | null, red = "Red") => ({
-    FightId: n, FightOrder: order, CardSegment: segment,
-    Fighters: ["Blue", red].map(first => ({ Name: { FirstName: first, LastName: String(n) } })),
-  });
   const feed = { LiveEventDetail: { EventId: 88, FightCard: [
-    bout(1, 2, null), bout(2, 3, "Prelims1"), bout(3, 4, null, "Replacement"), bout(5, 1, "Main"),
+    feedBout(1, 2, null), feedBout(2, 3, "Prelims1"), feedBout(3, 4, null, "Replacement"), feedBout(5, 1, "Main"),
   ] } };
   mockFetch(t, async (url: string) => url.includes("www.ufc.com") ? new Response(page) : Response.json(feed));
   await syncEventSegments(id);
@@ -113,6 +116,48 @@ test("a partial feed keeps its order and uses page sections only for pairs still
   assert.deepEqual(rows.map(row => [row.segment, row.card_pos]), [
     ["main", 1], ["prelims", 2], [null, null], [null, null], ["main", 0],
   ]);
+});
+
+test("a repeated feed position on an unplaced bout cannot move the opener's prediction cutoff", async t => {
+  db.exec("SAVEPOINT opener_order");
+  t.after(() => db.exec("ROLLBACK TO opener_order; RELEASE opener_order"));
+  const id = "cafc000000000009";
+  const prelims = Date.parse("2099-09-01T18:00:00Z");
+  db.prepare(`INSERT INTO events (id, name, date, ufc_slug, prelims_at, main_card_at)
+    VALUES (?, 'Opener', '2099-09-01', 'opener', ?, ?)`).run(id, prelims, prelims + 2 * 3_600_000);
+  const insert = db.prepare(`INSERT INTO fights (id, event_id, ord, f1_id, f2_id, f1_name, f2_name)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  const fightId = (n: number) => `cafc00000000009${n}`;
+  for (const n of [1, 2, 3, 4]) insert.run(fightId(n), id, n - 1, `r${n}`, `b${n}`, `Red ${n}`, `Blue ${n}`);
+  const page = `<div class="fight-card">${pageRow(1)}${pageRow(2)}${pageRow(3)}<div class="fight-card-prelims">${pageRow(4)}</div></div>
+    <script data-drupal-selector="drupal-settings-json">{"eventLiveStats":{"event_fmid":99}}</script>`;
+  // The page still has #3 on the main card. The feed moved it to the opener.
+  const feed = { LiveEventDetail: { EventId: 99, FightCard: [
+    feedBout(2, 1, null), feedBout(1, 1, "Main"), feedBout(3, 4, "Prelims1"), feedBout(4, 3, "Prelims1"),
+  ] } };
+  mockFetch(t, async (url: string) => url.includes("www.ufc.com") ? new Response(page) : Response.json(feed));
+  await syncEventSegments(id);
+  const window = (n: number, now: number) => {
+    const { fight, bouts } = predictionContext(fightId(n))!;
+    return predictionWindow({ fight, bouts }, now);
+  };
+  const deadline = prelims - 15 * 60_000;
+  assert.equal(window(3, deadline - 1).open, true);
+  assert.equal(window(3, deadline).open, false);
+  assert.equal(window(4, deadline).open, true);
+  assert.equal(predictionContext(fightId(1))!.fight.card_pos, 0, "the confirmed headliner keeps first place");
+  assert.equal(predictionContext(fightId(2))!.fight.segment, null, "the tied bout has no confirmed slot");
+  // Even if both tied bouts have explicit sections, the opener is unambiguous.
+  feed.LiveEventDetail.FightCard[0].CardSegment = "Main";
+  await syncEventSegments(id);
+  assert.equal(window(3, deadline).open, false);
+  assert.equal(window(4, deadline).open, true);
+  assert.equal(predictionContext(fightId(1))!.fight.card_pos, null, "two explicit assignments have no unique position");
+  // Once both sources agree on every section the page can resolve the tie.
+  feed.LiveEventDetail.FightCard[2].CardSegment = "Main";
+  await syncEventSegments(id);
+  assert.equal(window(4, deadline).open, false);
+  assert.equal(predictionContext(fightId(2))!.fight.card_pos, 1);
 });
 
 test("a new card whose ufc.com page lists no bouts yet is not a failed read", async t => {
@@ -179,11 +224,12 @@ for (const fixture of [
   { label: "a past card loses nothing to the feed", date: "2020-01-01" },
   { label: "a fought bout is never dropped", outcome: "win" },
   { label: "a feed that has not placed every bout drops nothing", unplaced: true },
+  { label: "a feed with a repeated fight position drops nothing", tied: true },
   { label: "a feed listing a pairing twice drops nothing", added: ["Main Two", "Main One"] },
   { label: "a feed with a new opponent or another spelling drops nothing", added: ["Serhiy Spivac", "New Opponent"] },
   { label: "a feed without most of the card drops nothing", shared: 1 },
   { label: "a bout back on the feed starts over", returns: true },
-] as { label: string; dropped?: boolean; unreadHours?: number; date?: string; outcome?: string; unplaced?: boolean; added?: string[]; shared?: number; returns?: boolean }[]) test(fixture.label, async t => {
+] as { label: string; dropped?: boolean; unreadHours?: number; date?: string; outcome?: string; unplaced?: boolean; tied?: boolean; added?: string[]; shared?: number; returns?: boolean }[]) test(fixture.label, async t => {
   const id = "cafc000000000007", gone = "cafc000000000079";
   // `storeEventDetail` opens its own transaction, so no savepoint here.
   t.after(() => {
@@ -206,7 +252,7 @@ for (const fixture of [
   const page = `<div class="fight-card">${[...shared, cancelled].map(row).join("")}</div><script data-drupal-selector="drupal-settings-json">{"eventLiveStats":{"event_fmid":88}}</script>`;
   let listed = [...shared.slice(0, fixture.shared ?? 3), fixture.added ?? ["Late Addition", "Short Notice"]];
   const feed = () => ({ LiveEventDetail: { EventId: 88, Location: { City: "Riyadh" }, FightCard: listed.map((names, index) => ({
-    FightId: index + 1, FightOrder: index + 1, CardSegment: fixture.unplaced && index === 2 ? null : "Main",
+    FightId: index + 1, FightOrder: fixture.tied && index === 1 ? 1 : index + 1, CardSegment: fixture.unplaced && index === 2 ? null : "Main",
     Fighters: names.map(name => ({ Name: { FirstName: name.split(" ")[0], LastName: name.split(" ")[1] } })),
   })) } });
   mockFetch(t, async (url: string) => url.includes("www.ufc.com") ? new Response(page) : Response.json(feed()));
