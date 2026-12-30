@@ -20,8 +20,14 @@ a table of examples, including cases that must remain unchanged.
 
 ## Fast feedback
 
-On a fresh checkout, `./start` installs both projects. For server work alone,
-`./tools/heavy.sh npm ci --prefix server` is enough to start testing.
+On a fresh checkout, `./start` installs both projects. For just one project,
+use `./tools/install.sh server` or `./tools/install.sh client`. Both go through
+the heavy wrapper. Each fresh checkout can restore its own writable copy
+of a clean install from the common Git directory. The cache keeps the last
+install per project and matches both package files, Node, npm, OS and CPU
+architecture. Reinstalls, local dependencies, lifecycle hooks and custom npm
+settings such as a user .npmrc use npm directly. For a clean install without
+the cache, run `./tools/heavy.sh npm ci --prefix server` (or `client`).
 
 ```sh
 ./tools/test-server.sh card-sections.test.ts bfo-boards.test.ts
@@ -85,8 +91,15 @@ Run on the VPS in `/home/ubuntu/ufcsh-dev` (from the home server, through
 
 ## Resource limits
 
-- `./tools/heavy.sh COMMAND ...`: one job across all worktrees, waits up to ten
-  minutes for 2.5 GiB available memory, runs capped at 2 GiB RAM and 512 MiB swap.
+- `./tools/heavy.sh COMMAND ...` serializes heavy work in each checkout. Linked
+  task worktrees under `ufcsh-wt/` can use a second shared slot when the first
+  is busy, user systemd is available, the host has at least four CPUs and
+  16,000,000 KiB RAM, and at least 5 GiB is available. Each job still runs
+  under a 2 GiB RAM and 512 MiB swap cap. The primary slot waits up to ten
+  minutes for 2.5 GiB available memory. Ordinary clones and invocations with
+  custom memory limits use only the primary slot. Set
+  `UFC_HEAVY_MIN_AVAILABLE_KB=2621440` across all sessions to keep one slot.
+  `UFC_HEAVY_LOCK` selects a separate, single lock for isolated fixtures.
 - `deploy/build.sh` builds in its own BuildKit container (`ufcsh-bounded`, 2 GiB,
   two cores); dev runs under the same cap (`DEV_MEMORY_LIMIT`/`DEV_CPU_LIMIT`).
 - `./tools/agent-session.sh codex` is an optional launcher that allows three
