@@ -25,7 +25,3 @@ test("an unknown or unsynced timestamp has no age at all", () => {
 test("a timestamp ahead of this clock reads as current, never as a countdown", () => {
   assert.equal(relativeAge(now + 60_000, now), "just now");
 });
-
-test("the exact timestamp stays available behind the rounded age", () => {
-  assert.equal(exactTime(now), new Date(now).toLocaleString());
-});

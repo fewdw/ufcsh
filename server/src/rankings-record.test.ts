@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { db } from "./db.ts";
 import { getRankings } from "./api.ts";
-import { bugReport } from "./bugs.ts";
+import { rankedRecordGaps } from "./bugs.ts";
 
 test("ranked records count every meeting, scope by current source/division, and exclude NCs and bookings", () => {
   db.exec("BEGIN");
@@ -50,7 +50,7 @@ test("ranked records count every meeting, scope by current source/division, and 
       assert.deepEqual(entry("Men's Pound-for-Pound").activity.ranked_record, entry("Featherweight").activity.ranked_record);
     }
     add("meta", "Featherweight", 5, "5", "missing");
-    const gaps = bugReport().checks.find((check) => check.id === "ranked-record-gaps")!;
+    const gaps = rankedRecordGaps();
     assert.ok(gaps.items.some((item) => item.title === "Top15 missing" && item.actions.length === 0));
     assert.ok(gaps.items.some((item) => item.title === "Top15 subject" && item.actions[0]?.id === "career"));
   } finally {

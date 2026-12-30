@@ -102,10 +102,11 @@ export default function InfoPage() {
           </Section>
 
           <Section id="changelog">
-            <p><time dateTime="2026-12-26">December 26, 2026</time></p>
+            <p><time dateTime="2026-12-30">December 30, 2026</time></p>
             <ul>
-              <li>Get fight cards, results and stats through the free UFC API. No key required.</li>
-              <li>Open More → API &amp; MCP to try all 16 endpoints and connect an AI agent.</li>
+              <li>Fight cards use the UFC’s published order when the live feed is incomplete.</li>
+              <li>Calendar entries list bouts separately until the UFC confirms their section.</li>
+              <li>Fixed a prediction deadline error when the UFC lists two fights in the same slot.</li>
             </ul>
           </Section>
         </div>

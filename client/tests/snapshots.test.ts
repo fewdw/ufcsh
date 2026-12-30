@@ -10,7 +10,8 @@ class Store {
   removeItem(key: string) { if (this.blocked) throw new Error("denied"); this.values.delete(key); }
 }
 
-test("malformed saved indexes recover and fresh snapshots survive reload", async () => {
+test("malformed saved indexes recover and fresh snapshots survive reload", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const store = new Store();
   const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: store });
@@ -21,7 +22,7 @@ test("malformed saved indexes recover and fresh snapshots survive reload", async
       const snapshots = await import(`../src/snapshots.ts?malformed=${i}`);
       assert.equal(snapshots.readSnapshot("/a"), null);
       snapshots.writeSnapshot("/a", '{"fresh":true}');
-      await new Promise(resolve => setTimeout(resolve, 230));
+      t.mock.timers.runAll();
       assert.deepEqual(snapshots.readSnapshot("/a")?.data, { fresh: true });
       const reloaded = await import(`../src/snapshots.ts?reload=${i}`);
       assert.deepEqual(reloaded.readSnapshot("/a")?.data, { fresh: true });
@@ -30,7 +31,7 @@ test("malformed saved indexes recover and fresh snapshots survive reload", async
     snapshots.writeSnapshot("/b", "42");
     store.blocked = true;
     // A denied background write must not become an uncaught timer error.
-    await new Promise(resolve => setTimeout(resolve, 230));
+    t.mock.timers.runAll();
     assert.equal(snapshots.readSnapshot("/b"), null);
   } finally {
     if (previous) Object.defineProperty(globalThis, "localStorage", previous);
@@ -38,17 +39,18 @@ test("malformed saved indexes recover and fresh snapshots survive reload", async
   }
 });
 
-test("removal cancels a queued snapshot as well as its previous disk copy", async () => {
+test("removal cancels a queued snapshot as well as its previous disk copy", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const store = new Store();
   const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: store });
   try {
     const snapshots = await import("../src/snapshots.ts?removal");
     snapshots.writeSnapshot("/fight", "1");
-    await new Promise(resolve => setTimeout(resolve, 230));
+    t.mock.timers.runAll();
     snapshots.writeSnapshot("/fight", "2");
     snapshots.removeSnapshot("/fight");
-    await new Promise(resolve => setTimeout(resolve, 230));
+    t.mock.timers.runAll();
     const reloaded = await import("../src/snapshots.ts?after-removal");
     assert.equal(reloaded.readSnapshot("/fight"), null);
     assert.equal(store.getItem("ufcsh:snap:/fight"), null);

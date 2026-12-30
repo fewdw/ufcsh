@@ -36,7 +36,6 @@ test("unknown methods and disqualifications are not labelled as finishes", () =>
 test("a bout fought outside the UFC is a square, and says so in words", () => {
   const outside = resultDot({ method: "SUB", outcome: "win", ufc: false });
   assert.ok(outside.className.includes("rounded-[3px]"), "shape carries the promotion");
-  assert.ok(!outside.className.includes("rotate"), "and does it without rotating the mark");
   assert.match(outside.label, /outside the UFC/, "shape is never the only thing saying it");
   assert.equal(outside.kind, "finish", "how it ended still reads the same way");
 

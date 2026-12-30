@@ -97,7 +97,8 @@ test("career endpoint validates fighter-specific cutoffs and current profiles ex
   for (const before of ["invalid", other.id]) assert.equal(await resolvePublicApi(new URL(`http://localhost${path}?before=${before}`)), undefined);
 });
 
-test("data revisions refresh cached profile averages after a source correction", async () => {
+test("data revisions refresh cached profile averages after a source correction", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const { db } = await import("./db.ts");
   const fighterId = "323d4ca260dfa0ba";
   const index = fightIndex();
@@ -116,7 +117,7 @@ test("data revisions refresh cached profile averages after a source correction",
     // Warm the profile during that window, then ensure the cache follows the
     // refreshed index even without another database write.
     await resolvePublicApi(new URL(`http://localhost/api/fighters/${fighterId}`));
-    await new Promise(resolve => setTimeout(resolve, 5100));
+    t.mock.timers.tick(5_001);
     const after: any = await resolvePublicApi(new URL(`http://localhost/api/fighters/${fighterId}`));
     const evidence: any = await resolvePublicApi(new URL(`http://localhost/api/fighters/${fighterId}/career-stats`));
     assert.equal(after.career_stats.sigLanded, before.career_stats.sigLanded + 1);

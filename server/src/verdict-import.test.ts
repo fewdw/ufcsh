@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { alignment, basePenaltyGrids, importVerdictEvent, rereadBasePenaltyGrids, syncVerdictScorecards } from "./verdict-import.ts";
 import { communityScorecard } from "./community-scorecards.ts";
 import { db } from "./db.ts";
-import { bugReport } from "./bugs.ts";
+import { decisionsWithoutJudgeRounds, fightsWithoutCommunityScores, invalidCommunityScores } from "./bugs.ts";
 import { confirmedDeductions, type DeductionFight } from "./point-deduction-rules.ts";
 
 test("a refresh with absent or impossible source cards retains existing scorecards", async () => {
@@ -46,14 +46,15 @@ test("known Verdict cards give both scorecard backlogs a working repair target",
     // The ufc.com feed's re-read has its own test; this one is about Verdict's.
     db.prepare("UPDATE events SET ufc_event_id = NULL WHERE id = ?").run(fight.event_id);
     db.prepare("DELETE FROM verdict_events WHERE event_id = ?").run(fight.event_id);
-    const action = (check: string) => bugReport().checks.find(row => row.id === check)!.items.find(item => item.key === fight.id)!.actions;
-    for (const check of ["decision-no-judge-rounds", "fight-no-community-scores"]) assert.deepEqual(action(check), []);
+    const actions = () => [decisionsWithoutJudgeRounds(), fightsWithoutCommunityScores()]
+      .map(check => check.items.find(item => item.key === fight.id)!.actions);
+    for (const found of actions()) assert.deepEqual(found, []);
     db.prepare("INSERT INTO verdict_events (verdict_id, event_id, checked_at) VALUES (?, ?, ?)").run(999999, fight.event_id, 0);
-    for (const check of ["decision-no-judge-rounds", "fight-no-community-scores"]) {
-      assert.deepEqual(action(check), [{ id: "verdict", label: "Re-read scorecards", target: fight.id }]);
+    for (const found of actions()) {
+      assert.deepEqual(found, [{ id: "verdict", label: "Re-read scorecards", target: fight.id }]);
     }
     db.prepare("UPDATE fights SET community_score_json = ? WHERE id = ?").run('{"cards":0,"sourceUrl":"https://verdictmma.com/event/999999/fight/1"}', fight.id);
-    assert.deepEqual(action("fight-invalid-community-scores"), [{ id: "verdict", label: "Re-read source scorecards", target: "card:999999" }]);
+    assert.deepEqual(invalidCommunityScores().items.find(item => item.key === fight.id)!.actions, [{ id: "verdict", label: "Re-read source scorecards", target: "card:999999" }]);
   } finally { db.exec("ROLLBACK"); }
 });
 
@@ -64,7 +65,7 @@ test("an archive bout drops off the community backlog once its Verdict card is r
   try {
     db.prepare("UPDATE fights SET community_score_json = NULL, verdict_error = NULL WHERE id = ?").run(fight.id);
     db.prepare("DELETE FROM verdict_events WHERE event_id = ?").run(fight.event_id);
-    const listed = () => bugReport().checks.find(row => row.id === "fight-no-community-scores")!.items.some(item => item.key === fight.id);
+    const listed = () => fightsWithoutCommunityScores().items.some(item => item.key === fight.id);
     db.prepare("INSERT INTO verdict_events (verdict_id, event_id, checked_at) VALUES (?, ?, ?)").run(999999, fight.event_id, 0);
     assert.equal(listed(), true);
     db.prepare("UPDATE verdict_events SET checked_at = ? WHERE verdict_id = 999999").run(Date.now());

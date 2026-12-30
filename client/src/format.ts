@@ -38,13 +38,6 @@ export function daysUntil(date: string, now = Date.now()): number | null {
   return Number.isFinite(days) ? days : null;
 }
 
-/** "in 12 days" for a future event, with a singular day when appropriate. */
-export function futureDayLabel(date: string, now = Date.now()): string | null {
-  const days = daysUntil(date, now);
-  if (days == null || days <= 0) return null;
-  return `in ${days} day${days === 1 ? "" : "s"}`;
-}
-
 /** How a bout ended: the method, the round, and — for a finish — the clock it
  *  came at. A decision is only ever reached at the end of the final round, so
  *  its time says nothing that the round has not already said. */

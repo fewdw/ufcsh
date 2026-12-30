@@ -70,9 +70,6 @@ type Pick = {
   fighterId: string; method: PredictionMethod | null; round: number | null;
   eventId: string; f1Id: string; f2Id: string; f1Name: string; f2Name: string;
   eventName: string; eventDate: string; ruleVersion: number;
-  /** Version 1 froze the moneyline with the pick. Points no longer use odds;
-   *  the fields are kept only so an old row still parses. */
-  line?: number; winPoints?: number; methodPoints?: number; roundPoints?: number;
 };
 type StoredPrediction = { fight_id: string; user_id: string; revision: number; updated_at: number; pick_json: string | null };
 /**
@@ -186,8 +183,6 @@ export function predictionResult(pick: Pick, fight: PredictionFight | undefined)
   const roundRight = methodRight && method !== "decision" && pick.round != null && Number(fight.round) === pick.round;
   return result("won", points.entry, points.fighter, methodRight ? points.method : 0, roundRight ? points.round : 0);
 }
-
-export type PredictionDistribution = ReturnType<PredictionStore["distribution"]>;
 
 export class PredictionStore {
   private db: DatabaseSync;

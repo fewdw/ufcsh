@@ -225,8 +225,6 @@ select:not([multiple]):not([size]) {
 .dark .bg-zinc-50 { background-color: #27272a !important; }
 .dark .bg-zinc-100 { background-color: #09090b !important; }
 .dark .bg-zinc-100\/50 { background-color: rgb(24 24 27 / 0.65) !important; }
-.dark .bg-zinc-50\/70,
-.dark .bg-zinc-50\/50 { background-color: rgb(39 39 42 / 0.7) !important; }
 .dark .bg-zinc-100\/90 { background-color: rgb(39 39 42 / 0.9) !important; }
 .dark .bg-zinc-200 { background-color: #3f3f46 !important; }
 .dark .bg-zinc-300 { background-color: #52525b !important; }
@@ -260,19 +258,10 @@ select:not([multiple]):not([size]) {
 .dark .bg-amber-50 { background-color: #451a03 !important; }
 .dark .bg-amber-100 { background-color: #78350f !important; }
 .dark .bg-amber-200 { background-color: #92400e !important; }
-.dark .bg-sky-50 { background-color: #082f49 !important; }
 .dark .bg-sky-100 { background-color: #0c4a6e !important; }
 .dark .bg-slate-100 { background-color: #1e293b !important; }
 .dark .bg-violet-100 { background-color: #2e1065 !important; }
-/* Recently active rankings rows. Violet rather than a warm hue: on a dark
-   surface orange darkens into the red that means a loss everywhere else. */
-.dark .bg-violet-50,
-.dark .bg-violet-50\/90 { background-color: rgb(76 29 149 / 0.28) !important; }
 .dark .bg-sky-50\/90 { background-color: rgb(12 74 110 / 0.45) !important; }
-.dark .border-violet-200 { border-color: #5b21b6 !important; }
-.dark .bg-orange-50,
-.dark .bg-orange-50\/90 { background-color: #431407 !important; }
-.dark .bg-amber-400\/20 { background-color: rgb(251 191 36 / 0.16) !important; }
 .dark .text-emerald-700,
 .dark .text-emerald-800 { color: #6ee7b7 !important; }
 .dark .text-rose-700,
@@ -287,10 +276,7 @@ select:not([multiple]):not([size]) {
 .dark .text-violet-600,
 .dark .text-violet-700 { color: #c4b5fd !important; }
 .dark .border-emerald-200 { border-color: #065f46 !important; }
-.dark .border-rose-200 { border-color: #9f1239 !important; }
 .dark .border-amber-200 { border-color: #92400e !important; }
-.dark .border-sky-200 { border-color: #075985 !important; }
-.dark .border-orange-200 { border-color: #9a3412 !important; }
 .dark .ring-emerald-100,
 .dark .ring-emerald-200,
 .dark .ring-emerald-500 { --tw-ring-color: #047857 !important; }
@@ -501,7 +487,6 @@ select:not([multiple]):not([size]) {
 .matchup-top-card .matchup-hero { padding: 20px 0; gap: 20px; }
 .matchup-top-card .matchup-fighter { gap: 8px; }
 .matchup-top-card .matchup-portrait > img { width: 56px; height: 56px; }
-.matchup-top-card .matchup-portrait > span { width: 74px; height: 112px; }
 .matchup-top-card .matchup-name { font-size: clamp(17px, 1.9cqi, 22px); line-height: 1.2; }
 .matchup-top-card .matchup-market { gap: 8px; }
 .matchup-top-card .matchup-prices { width: 216px; }
@@ -520,7 +505,6 @@ select:not([multiple]):not([size]) {
   .matchup-top-card .matchup-hero { padding: 16px 0; gap: 12px; }
   .matchup-top-card .matchup-name { font-size: 15px; }
   .matchup-top-card .matchup-portrait > img { width: 44px; height: 44px; }
-  .matchup-top-card .matchup-portrait > span { width: 53px; height: 80px; }
   .matchup-top-card .matchup-market { gap: 8px; padding-top: 0; border-top: 0; }
   /* Shrink to fit the content instead of the 216px desktop price card, so it
      reads as a small badge sitting in the gap between the two portraits
@@ -537,7 +521,6 @@ select:not([multiple]):not([size]) {
   .matchup-top-card .matchup-name { font-size: 20px; }
   .matchup-top-card .matchup-prices { width: 216px; }
   .matchup-top-card .matchup-portrait > img { width: 56px; height: 56px; }
-  .matchup-top-card .matchup-portrait > span { width: 74px; height: 112px; }
 }
 
 /* Both corners share portrait, rank, name and detail rows. Optional details

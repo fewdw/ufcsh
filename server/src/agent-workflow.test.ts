@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 const shaA = "a".repeat(40);
 const shaB = "b".repeat(40);
 
-async function fixture() {
+async function fixture(race = false) {
   const root = await mkdtemp(path.join(tmpdir(), "ufcsh-agent-workflow-"));
   const deploy = path.join(root, "deploy");
   const bin = path.join(root, "bin");
@@ -20,7 +20,7 @@ async function fixture() {
   await writeFile(path.join(deploy, "select-dev-branch.sh"), `#!/usr/bin/env bash
 set -euo pipefail
 printf '%s %s\\n' "$1" "$2" >> "$TEST_CALLS"
-sleep 0.1
+${race ? "sleep 0.1" : ""}
 [[ "$1" != "\${TEST_FAIL_BRANCH:-}" ]]
 `, { mode: 0o755 });
   // These fixtures never contact Docker, use real credentials, or touch shared locks.
@@ -62,7 +62,7 @@ sleep 0.1
 }
 
 test("separate chats race for dev: exactly one deploys, the other queues", async () => {
-  const f = await fixture();
+  const f = await fixture(true);
   try {
     const results = await Promise.all([f.review("ready", "feat/first", shaA), f.review("ready", "feat/second", shaB)]);
     for (const result of results) assert.equal(result.code, 0, result.output);
@@ -186,7 +186,17 @@ test("the session launcher waits before starting more than its configured agent 
   const f = await fixture();
   const script = new URL("../../tools/agent-session.sh", import.meta.url).pathname;
   try {
-    const work = "set -e; mkdir \"$TEST_SENTINEL\"; sleep 0.2; rmdir \"$TEST_SENTINEL\"";
+    // The losing launcher polls with sleep. Signal contention and let it
+    // retry promptly, even if one child took a long time to start.
+    await writeFile(path.join(f.root, "bin", "sleep"), `#!/bin/bash
+touch "$TEST_CALLS"
+exec /bin/sleep 0.02
+`, { mode: 0o755 });
+    const work = `set -e
+mkdir "$TEST_SENTINEL"
+for i in {1..500}; do [[ -e "$TEST_CALLS" ]] && break; /bin/sleep 0.01; done
+test -e "$TEST_CALLS"
+rmdir "$TEST_SENTINEL"`;
     const results = await Promise.all([f.run(script, ["bash", "-c", work]), f.run(script, ["bash", "-c", work])]);
     for (const result of results) assert.equal(result.code, 0, result.output);
     assert.ok(results.some(result => result.output.includes("agent slots are occupied")));

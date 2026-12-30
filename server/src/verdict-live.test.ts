@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bugReport } from "./bugs.ts";
+import { verdictLiveMissed } from "./bugs.ts";
 import { db } from "./db.ts";
 import { syncVerdictLive, VERDICT_LIVE_MS } from "./verdict-live.ts";
 
@@ -127,7 +127,7 @@ test("Admin → Bugs lists bouts past round one with no live read, and only thos
   insert.run("read-decision", 3, "win", "U-DEC", "3", null, '{"started":3,"ended":3,"status":3}');
   insert.run("first-round-finish", 4, "win", "KO/TKO", "1", null, null);
   insert.run("not-started", 5, null, null, null, null, null);
-  const report = bugReport().checks.find(check => check.id === "verdict-live-missed")!;
+  const report = verdictLiveMissed();
   const keys = report.items.map(item => item.key);
   assert.deepEqual(keys.filter(key => /decision|live|finish|started/.test(key)).sort(), ["missed-decision", "missed-live"]);
   assert.equal(report.level, "must");
