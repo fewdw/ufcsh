@@ -3,23 +3,6 @@
 Measure first, then change what the measurement points at. This page records
 the targets, how to measure against them, and the last measured results.
 
-## Server type checks (2026-12-29)
-
-On dev-pc with Node 26.10.0, run `server/node_modules/.bin/tsc --noEmit -p
-server/tsconfig.json` through `tools/heavy.sh`. Time the compiler inside
-the slot with `/usr/bin/time`, adding user and system time for CPU cost.
-Medians of three checks without edits, excluding queue time:
-
-| Check | Elapsed | CPU | Peak RSS |
-| --- | ---: | ---: | ---: |
-| With `--incremental false` | 7.78 s | 17.21 s | 597 MiB |
-| Repeat with build info | 2.15 s | 5.44 s | 379 MiB |
-
-The first incremental check took 7.74 s and wrote 156 KiB under this
-worktree's `server/node_modules/.tmp`. A clean install removes it. Savings
-depend on the affected imports and apply to repeat checks in one checkout.
-A clean CI run still checks the whole project.
-
 ## Public JSON API (2026-12-26)
 
 On the VPS with Node 26.10.0, an isolated copy of the November 10 development
@@ -710,6 +693,23 @@ readiness window. Its deadline is now 30 seconds to accommodate full-archive
 warm-up on this shared host; the affected check passed in 11.9 s after the change.
 Do not repeat the entire suite for unrelated edits;
 rerun affected checks. No browser was launched for infrastructure verification.
+
+## Server type checks (2026-12-29)
+
+On dev-pc with Node 26.10.0, run `server/node_modules/.bin/tsc --noEmit -p
+server/tsconfig.json` through `tools/heavy.sh`. Time the compiler inside
+the slot with `/usr/bin/time`, adding user and system time for CPU cost.
+The table gives medians of three checks without edits, excluding queue time.
+
+| Check | Elapsed | CPU | Peak RSS |
+| --- | ---: | ---: | ---: |
+| With `--incremental false` | 7.78 s | 17.21 s | 597 MiB |
+| Repeat with build info | 2.15 s | 5.44 s | 379 MiB |
+
+The first incremental check took 7.74 s and wrote 156 KiB under this
+worktree's `server/node_modules/.tmp`. A clean install removes it. Savings
+depend on the affected imports and apply to repeat checks in one checkout.
+A clean CI run still checks the whole project.
 
 ## Targets
 
