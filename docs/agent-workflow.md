@@ -20,8 +20,14 @@ a table of examples, including cases that must remain unchanged.
 
 ## Fast feedback
 
-On a fresh checkout, `./start` installs both projects. For server work alone,
-`./tools/heavy.sh npm ci --prefix server` is enough to start testing.
+On a fresh checkout, `./start` installs both projects. For just one project,
+use `./tools/install.sh server` or `./tools/install.sh client`. Both go through
+the heavy wrapper. Each fresh checkout can restore its own writable copy
+of a clean install from the common Git directory. The cache keeps the last
+install per project and matches both package files, Node, npm, OS and CPU
+architecture. Reinstalls, local dependencies, lifecycle hooks and custom npm
+settings such as a user .npmrc use npm directly. For a clean install without
+the cache, run `./tools/heavy.sh npm ci --prefix server` (or `client`).
 
 ```sh
 ./tools/test-server.sh card-sections.test.ts bfo-boards.test.ts

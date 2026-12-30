@@ -46,8 +46,8 @@ esac
 if ! systemctl --user is-active --quiet "$unit"; then
   for project in server client; do
     installed=$project/node_modules/.package-lock.json
-    if [[ ! -f $installed || $project/package-lock.json -nt $installed ]]; then
-      ./tools/heavy.sh npm ci --prefix "$project" --no-audit --no-fund
+    if [[ ! -f $installed || $project/package.json -nt $installed || $project/package-lock.json -nt $installed ]]; then
+      ./tools/install.sh "$project"
     fi
   done
 

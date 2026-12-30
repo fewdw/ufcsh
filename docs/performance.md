@@ -23,6 +23,25 @@ The preview runs without workers. Its first search and fighter reads included
 cold index setup and took 4.9 and 3.0 seconds respectively. The normal query
 worker warms those indexes before readiness.
 
+## Dependency installs in fresh worktrees (2026-12-29)
+
+Measured on dev-pc with Node 26.10.0, npm 11.19.1 and a warm npm download
+cache. Ran three clean installs with `npm ci --no-audit --no-fund`, then one
+cache fill and three restores via `tools/install.sh` per project. Removed
+the previous install before each run. Times exclude heavy slot admission.
+
+| Project | Median clean | First fill | Median restore | Disk per archive |
+| --- | ---: | ---: | ---: | ---: |
+| Client | 5.439 s | 8.897 s | 0.979 s | 210 MiB |
+| Server | 1.318 s | 1.554 s | 0.308 s | 68 MiB |
+
+The first install after a manifest or runtime change pays to write the
+archive. The three client restores took 0.977 to 4.808 s. A subsequent
+live checkout took 7.607 s to restore under load, so a hit can still be
+slow. Compared restored file contents and symlink targets with the clean
+install and checked Vite and the native image library. No files are shared
+between live installs. CI and deployment still run their own installs.
+
 ## Upcoming sportsbook odds (2026-12-13)
 
 Compared `8299192` with the board-first scheduler on dev-pc, Node 26.10.0.
