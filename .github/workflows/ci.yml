@@ -21,13 +21,15 @@ jobs:
           cache-dependency-path: server/package-lock.json
       - run: npm ci --prefix server
       # The full server suite reads the intentionally untracked UFC archive.
-      - name: Check server behavior without the private archive
-        run: >-
-          DATA_DIR=/tmp/ufcsh-ci-no-archive DB_INIT=0 NO_SYNC=1 API_WORKERS=0 node --test
-          server/src/admin-http.test.ts server/src/observability.test.ts server/src/repair-guard.test.ts
-          server/src/deploy-fetch-lock.test.ts server/src/agent-workflow.test.ts server/src/delivery.test.ts
-          server/src/migrations.test.ts server/src/mcp.test.ts server/src/mcp-history.test.ts
-      - run: server/node_modules/.bin/tsc --noEmit -p server/tsconfig.json
+      - name: Check server types and behavior without the private archive
+        run: |
+          server/node_modules/.bin/tsc --noEmit -p server/tsconfig.json &
+          types=$!
+          DATA_DIR=/tmp/ufcsh-ci-no-archive DB_INIT=0 NO_SYNC=1 API_WORKERS=0 node --test \
+            server/src/admin-http.test.ts server/src/observability.test.ts server/src/repair-guard.test.ts \
+            server/src/deploy-fetch-lock.test.ts server/src/agent-workflow.test.ts server/src/delivery.test.ts \
+            server/src/migrations.test.ts server/src/mcp.test.ts server/src/mcp-history.test.ts
+          wait "$types"
 
   client:
     runs-on: ubuntu-latest
@@ -70,10 +72,15 @@ jobs:
           server_install=$!
           npm ci --prefix client
           wait "$server_install"
-      - run: npm run build --prefix client
-      - run: node client/scripts/bundle-budget.ts
-      # Exercise document security headers against the built SPA with an isolated empty database.
-      - run: node --test server/src/security-http.test.ts
+      # TypeScript emits no JS. Only the budget and HTTP test need Vite's output.
+      - name: Check client types, bundle budget and HTTP security
+        run: |
+          npm run typecheck --prefix client &
+          types=$!
+          npm run bundle --prefix client
+          node client/scripts/bundle-budget.ts
+          node --test server/src/security-http.test.ts
+          wait "$types"
 
   # Branch protection and tools/pr-lib.sh require this exact job name.
   checks:
