@@ -24,6 +24,20 @@ passed in 43 s. It spent 7 s starting, 30 s on the build job and 6 s
 on the gate. Client and server installs took 6 s and 3 s in series, so
 the build job now runs those installs concurrently as well.
 
+## CI type checks (2026-12-29)
+
+[Overlapping installs](https://github.com/fewdw/ufcsh/actions/runs/52616033894)
+brought the time through the gate to 40 s. The build and server jobs took
+28 s and 26 s. The client build, budget and HTTP test took 12 s in sequence.
+Vite reported 509 ms for bundling. Server tests and TypeScript took 8 s
+and 7 s respectively.
+
+Both type checks emit no JavaScript, so run them alongside the other work
+in their jobs. Compare the same jobs and the time through the final gate
+on GitHub. The savings overlap because both jobs start together. Preserve
+the order of bundling, budget and HTTP validation and wait for each type
+checker to succeed before its job can pass.
+
 ## Public JSON API (2026-12-26)
 
 On the VPS with Node 26.10.0, an isolated copy of the November 10 development
