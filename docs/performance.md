@@ -47,6 +47,21 @@ chart is unreadable, the second is skipped. A split or unknown board can
 still require the index and more event pages. The one-second host gap and
 rate-limit cooldowns are unchanged.
 
+## Local queueing across worktrees (2026-12-29)
+
+On the 12-CPU, 32 GiB development host, held the primary heavy slot for
+three seconds with `sleep`, then timed a second checkout running
+`node -e 'process.exit(0)'` through the wrapper. Temporary lock paths kept
+the measurement separate from real jobs. The second command took 3.092 s
+at `02d9435` and 0.056 s with a free second slot. A third checkout could
+reuse the second slot before the first finished. A second job in the same
+checkout still waited. A real focused workflow test also passed while
+another checkout held the primary lock.
+
+The improvement is time saved in the queue. Two CPU-heavy jobs may each
+take longer, and together can use up to 4 GiB of RAM plus 1 GiB of swap
+in their systemd scopes. Keep measuring queue and command time separately.
+
 ## Feedback time for archive tests (2026-12-13)
 
 Node 26.10.0 on dev-pc, same nightly development snapshot. Individual
