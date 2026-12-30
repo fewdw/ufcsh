@@ -3,6 +3,41 @@
 Measure first, then change what the measurement points at. This page records
 the targets, how to measure against them, and the last measured results.
 
+## Parallel CI jobs (2026-12-29)
+
+GitHub Actions recorded 30 successful CI runs in the preceding 30 days
+(23 PRs and 7 main pushes). From workflow creation to completion of
+`checks`, the median was 55.5 s and the total was 27m50s. This excludes
+production deployment. The median PR workflow took 55 s.
+
+Replay each run's step durations with separate server, client, config and
+build jobs. Keep startup, checkout, npm cache setup, cleanup and initial
+queue time once on the critical path. The config job needs no Node setup.
+Take the slowest job and allow 4 s for the final required check. That
+projects a 31.5 s median and 15m45s total. Runner queue differences and
+cache misses can change this. The build job still runs both installs and
+tests the response headers against the actual bundle. Compare future runs
+from workflow creation through `checks`, including its queue time.
+
+The [first hosted run](https://github.com/fewdw/ufcsh/actions/runs/52615721994)
+passed in 43 s. It spent 7 s starting, 30 s on the build job and 6 s
+on the gate. Client and server installs took 6 s and 3 s in series, so
+the build job now runs those installs concurrently as well.
+
+## CI type checks (2026-12-29)
+
+[Overlapping installs](https://github.com/fewdw/ufcsh/actions/runs/52616033894)
+brought the time through the gate to 40 s. The build and server jobs took
+28 s and 26 s. The client build, budget and HTTP test took 12 s in sequence.
+Vite reported 509 ms for bundling. Server tests and TypeScript took 8 s
+and 7 s respectively.
+
+Both type checks emit no JavaScript, so run them alongside the other work
+in their jobs. Compare the same jobs and the time through the final gate
+on GitHub. The savings overlap because both jobs start together. Preserve
+the order of bundling, budget and HTTP validation and wait for each type
+checker to succeed before its job can pass.
+
 ## Public JSON API (2026-12-26)
 
 On the VPS with Node 26.10.0, an isolated copy of the November 10 development
@@ -65,6 +100,26 @@ current prices. Each valid opener still costs two chart reads. If the first
 chart is unreadable, the second is skipped. A split or unknown board can
 still require the index and more event pages. The one-second host gap and
 rate-limit cooldowns are unchanged.
+
+## Local queueing across worktrees (2026-12-29)
+
+On the 12-CPU, 32 GiB development host, held the primary heavy slot for
+three seconds with `sleep`, then timed a second checkout running
+`node -e 'process.exit(0)'` through the wrapper. Temporary lock paths kept
+the measurement separate from real jobs. The second command took 3.092 s
+at `02d9435` and 0.056 s with a free second slot. A third checkout could
+reuse the second slot before the first finished. A second job in the same
+checkout still waited.
+
+While a full-suite benchmark in another checkout held the primary lock,
+the second slot ran the server type check in 8.41 s and then 62 focused
+tests in 12.02 s including setup. Both passed. Sampling every 200 ms
+during these two commands showed at least 22.5 GiB available and no
+change in swap usage. This does not measure two concurrent full suites.
+
+The improvement is time saved in the queue. Two CPU-heavy jobs may each
+take longer, and together can use up to 4 GiB of RAM plus 1 GiB of swap
+in their systemd scopes. Keep measuring queue and command time separately.
 
 ## Feedback time for archive tests (2026-12-13)
 
@@ -639,6 +694,16 @@ long task) and was a router `Link`, which re-renders on every navigation. The
 formatters in `client/src/format.ts` are now module constants. The rows are
 memoized plain anchors, and the list routes a plain click itself, so a step
 redraws only the two rows whose selection changed.
+
+## Concurrent preview commands (2026-12-29)
+
+Timed two worktrees with a stubbed three-second service stop, working
+port files and immediate readiness in the second checkout. Starting the
+other preview took 3.027 s at `02d9435` and 0.037 s with the shorter global
+lock. Starting the same preview still waited 2.977 s. In 15 simultaneous
+first starts the two checkouts always reserved different ports. A live
+repeat start took 0.066 s. This measures contention only. A new preview
+still needs its own dependencies, data copy and readiness checks.
 
 ## Local Tailscale previews (2026-10-05)
 
