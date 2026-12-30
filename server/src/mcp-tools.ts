@@ -1084,8 +1084,6 @@ function invalidValue(key: string, rule: any, value: unknown): string | null {
   return null;
 }
 
-const asText = (value: unknown) => JSON.stringify(value);
-
 /** Both transports share validation, public reads and a single ceiling on
  * concurrent work. Only MCP fits answers to an agent's context budget. */
 export function createMcpServer(data: McpData, called: (tool: string) => void = () => {}) {
@@ -1111,8 +1109,8 @@ export function createMcpServer(data: McpData, called: (tool: string) => void = 
     // Some models fill every optional argument, with null for the unused.
     const given = Object.fromEntries(Object.entries(args).filter(([, value]) => value !== null));
     const { status, body } = await query(tool, given, true);
-    if (status === 200) return { text: asText(fitted(body)), isError: false };
-    return { text: status === 422 ? asText(body) : (body as { error: string }).error, isError: true };
+    if (status === 200) return { text: JSON.stringify(fitted(body)), isError: false };
+    return { text: status === 422 ? JSON.stringify(body) : (body as { error: string }).error, isError: true };
   };
   const server: McpServer = {
     info: { name: "ufc.sh", title: "UFC.sh", version: "1.0.0" },

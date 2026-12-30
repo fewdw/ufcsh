@@ -184,7 +184,8 @@ export type ScorerIdentity = { publicId: string; handle: string; username: strin
  *  never by their account. */
 export const scorerAlias = (publicId: string) => `Fan ${publicId.slice(0, 8)}`;
 
-/** The public face of a stored scorer row, wherever it was joined from. */
+/** The public face of a stored scorer row, wherever it was joined from.
+ *  A scorer without a username is still reachable by public id. */
 export function identifyScorer(row: { public_id: string; username: string | null; username_key: string | null; image_url: string | null }): ScorerIdentity {
   return {
     publicId: row.public_id, username: row.username ?? null,
@@ -345,16 +346,11 @@ export class ScoringStore {
   private scorer(column: "user_id" | "username_key" | "public_id", value: string) {
     return this.stmt(`SELECT * FROM scorers WHERE ${column} = ?`).get(value) as StoredScorer | undefined;
   }
-  /** What a profile is named and addressed by. A scorer who has not chosen a
-   *  username is still reachable, at their public id. */
-  private identify(row: StoredScorer): ScorerIdentity {
-    return identifyScorer(row);
-  }
   /** A public identity by handle or account, never minting one. */
   lookup(column: "user_id" | "handle", value: string): (ScorerIdentity & { userId: string }) | null {
     const row = column === "user_id" ? this.scorer("user_id", value)
       : this.scorer("username_key", value.toLowerCase()) ?? this.scorer("public_id", value);
-    return row && !row.deleted_at ? { userId: row.user_id, ...this.identify(row) } : null;
+    return row && !row.deleted_at ? { userId: row.user_id, ...identifyScorer(row) } : null;
   }
   eligibility(id: string) {
     const fight = this.fight(id);
@@ -451,7 +447,7 @@ export class ScoringStore {
     const eligibility = this.eligibility(id);
     const card = this.stmt("SELECT * FROM scorecards WHERE fight_id = ? AND user_id = ?").get(id, user) as StoredCard | undefined;
     const scorer = this.scorer("user_id", user);
-    return { revision: card?.revision ?? 0, rounds: card ? (JSON.parse(card.rounds_json) as RoundScore[]).filter(r => r.round <= eligibility.available) : [], deductions: confirmedDeductions(this.fight(id)!), updatedAt: card?.updated_at ?? null, scorer: scorer ? this.identify(scorer) : null };
+    return { revision: card?.revision ?? 0, rounds: card ? (JSON.parse(card.rounds_json) as RoundScore[]).filter(r => r.round <= eligibility.available) : [], deductions: confirmedDeductions(this.fight(id)!), updatedAt: card?.updated_at ?? null, scorer: scorer ? identifyScorer(scorer) : null };
   }
   save(id: string, user: string, body: unknown, remove = false) {
     const eligibility = this.eligibility(id);
@@ -572,10 +568,10 @@ export class ScoringStore {
     if (existing?.deleted_at) throw new ScoringError(410, "This account was deleted.");
     // A scorer from before names existed is given one the first time they are
     // looked up, so no profile is left addressed by a bare identifier.
-    if (existing?.username) return this.identify(existing);
+    if (existing?.username) return identifyScorer(existing);
     if (!existing) this.stmt("INSERT INTO scorers (user_id, public_id, created_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO NOTHING").run(user, randomUUID(), Date.now());
     this.mintUsername(user);
-    return this.identify(this.scorer("user_id", user)!);
+    return identifyScorer(this.scorer("user_id", user)!);
   }
   /** Keeps drawing names until one is free. Collisions are decided by the
    *  unique index, so a name is never handed to two scorers even if both are
@@ -728,7 +724,7 @@ export class ScoringStore {
           : card.agreement === filter)
       && (!query || `${card.fight.f1_name} ${card.fight.f2_name}`.toLowerCase().includes(query)));
     return {
-      scorer: { ...this.identify(scorer), cards: all.length, joinedAt: scorer.created_at, commentsPublic: Boolean(scorer.comments_public) },
+      scorer: { ...identifyScorer(scorer), cards: all.length, joinedAt: scorer.created_at, commentsPublic: Boolean(scorer.comments_public) },
       agreement, filter, query, offset, pageSize: PROFILE_PAGE, total: matching.length,
       cards: matching.slice(offset, offset + PROFILE_PAGE),
     };

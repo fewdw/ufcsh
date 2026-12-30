@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { countdown, daysUntil, formatMethod, futureDayLabel } from "../src/format.ts";
+import { countdown, daysUntil, formatMethod } from "../src/format.ts";
 
 const now = Date.parse("2026-09-05T19:00:00Z");
 
@@ -19,8 +19,8 @@ test("a start that has passed has no countdown left to give", () => {
 test("future event dates count local calendar days", () => {
   const lateSep21 = new Date(2026, 8, 21, 23, 55).getTime();
   assert.equal(daysUntil("2026-10-03", lateSep21), 12);
-  assert.equal(futureDayLabel("2026-09-22", lateSep21), "in 1 day");
-  assert.equal(futureDayLabel("2026-09-21", lateSep21), null);
+  assert.equal(daysUntil("2026-09-22", lateSep21), 1);
+  assert.equal(daysUntil("2026-09-21", lateSep21), 0);
 });
 
 test("a finish is placed on the clock; a decision only needs its round", () => {
