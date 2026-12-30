@@ -31,6 +31,19 @@ function ImageForSource({ src, onLoad, onError, loading, decoding, ...props }: P
     if (size > 0) setNeeded(size);
   }, [loading]);
 
+  // A cached placeholder can load in a hidden layout (e.g. stacked bouts
+  // on desktop). Measure once it appears after a rotation or resize.
+  useEffect(() => {
+    const img = element.current;
+    if (needed !== 0 || !img || level === levels.length - 1) return;
+    const observer = new ResizeObserver(() => {
+      const size = neededFor(img);
+      if (size > 0) setNeeded(size);
+    });
+    observer.observe(img);
+    return () => observer.disconnect();
+  }, [needed, level, levels]);
+
   // Straight to the copy the box needs, not up through each one in turn.
   useEffect(() => {
     if (needed === null) return;
