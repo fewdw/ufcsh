@@ -14,6 +14,10 @@ if [[ -f ${UFC_HEAVY_LOCK:-/tmp/ufcsh-heavy.lock} ]] &&
    ! flock -n "${UFC_HEAVY_LOCK:-/tmp/ufcsh-heavy.lock}" true; then
   echo 'Heavy job slot in use.'
 fi
+if [[ -z ${UFC_HEAVY_LOCK:-} && -f /tmp/ufcsh-heavy-extra.lock ]] &&
+   ! flock -n /tmp/ufcsh-heavy-extra.lock true; then
+  echo 'Second development slot in use.'
+fi
 printf 'Last fetched: main %s, develop %s\n' "$(git rev-parse --short origin/main)" "$(git rev-parse --short origin/develop)"
 git log --no-merges --format='  %h %s' -8 origin/main..origin/develop
 if ! prs=$(gh pr list --base develop --state all --limit 100 --json number,state,isDraft,headRefName,headRefOid,isCrossRepository); then

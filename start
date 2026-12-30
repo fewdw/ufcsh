@@ -12,15 +12,24 @@ state=$root/.local-preview
 unit="ufcsh-$(basename "$root" | tr -c 'a-zA-Z0-9\n' -)"
 mkdir -p "$state"
 
-# One lifecycle operation at a time, so two new worktrees cannot pick one port.
-exec 9>/tmp/ufcsh-start.lock
+# Read logs even while this preview is still starting.
+if [[ ${1:-ts} == logs ]]; then
+  exec journalctl --user -u "$unit" -n "${2:-50}" --no-pager
+fi
+
+# Serialize this worktree's start, stop and reseed through readiness.
+exec 9>"$state/lifecycle.lock"
 flock -w 600 9
 
+# Only choosing and recording a free port requires other worktrees to wait.
 if [[ ! -f $state/port ]]; then
+  exec 8>/tmp/ufcsh-start.lock
+  flock -w 600 8
   taken="$(git worktree list --porcelain | sed -n 's|^worktree \(.*\)|\1/.local-preview/port|p' | xargs -d '\n' cat 2>/dev/null || true)"
   port=5101
   while grep -qx "$port" <<<"$taken" || ss -Hltn | grep -q ":$port "; do port=$((port + 1)); done
   echo "$port" > "$state/port"
+  exec 8>&-
 fi
 port=$(<"$state/port")
 
@@ -35,7 +44,6 @@ case "${1:-ts}" in
     systemctl --user stop "$unit" 2>/dev/null || true
     [[ -z $host ]] || tailscale serve --https="$port" off >/dev/null 2>&1 || true
     echo "Stopped $unit."; exit ;;
-  logs) exec journalctl --user -u "$unit" -n "${2:-50}" --no-pager ;;
   reseed)
     systemctl --user stop "$unit" 2>/dev/null || true
     rm -rf "$state/data" ;;
@@ -46,8 +54,8 @@ esac
 if ! systemctl --user is-active --quiet "$unit"; then
   for project in server client; do
     installed=$project/node_modules/.package-lock.json
-    if [[ ! -f $installed || $project/package-lock.json -nt $installed ]]; then
-      ./tools/heavy.sh npm ci --prefix "$project" --no-audit --no-fund
+    if [[ ! -f $installed || $project/package.json -nt $installed || $project/package-lock.json -nt $installed ]]; then
+      ./tools/install.sh "$project"
     fi
   done
 
